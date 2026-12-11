@@ -35,7 +35,9 @@
 
 **4 · Move** — The Motion Laboratory assigns cinematic presets (`cinematic`, `blurReveal`, `parallaxDrift`…) with per-parameter control — EN and FA, RTL-aware.
 
-**5 · Ship** — Export standalone HTML, share a CSP-hardened public preview, keep versioning server-side.
+**5 · Talk to it** — **TEKA Copilot** (`teka-coder-v1`) lives inside the Visual Studio: explain the code, scan for issues, apply real auto-repairs, refactor, add a section from one sentence ("add a pricing section"), rewrite copy, restyle the design system — every action computed from your real project and applied as an undoable step. Fully local, works offline, EN + FA.
+
+**6 · Ship** — Export standalone HTML, share a CSP-hardened public preview, keep versioning server-side.
 
 <br>
 
@@ -50,6 +52,8 @@ This project has one non-negotiable rule: **every success is verifiable, every f
 | Guarantee | Reality |
 | --- | --- |
 | AI generation | Real LLM calls through a server-side gateway. Model, tokens and stage timings are recorded per run |
+| No LLM configured? | The deterministic local engine (`teka-local-v1`) runs the same ten stages for real — labeled as such, never dressed up as a model |
+| Copilot | Every answer is computed from the project's actual manifest; every apply is a real diff you can undo |
 | Credits | Charged server-side, refunded automatically on failure or cancel — the ledger is the source of truth |
 | Data | One real database. No seed scripts pretending to be projects, no localStorage stand-ins |
 | Payments | `501 payments_pending_integration` — pricing waits for a real provider instead of pretending |
@@ -78,11 +82,25 @@ npm start        # → http://localhost:3000
 ```
 
 ```bash
-npm test                    # 24 contract tests, no AI cost
+npm test                    # 27 contract tests, no AI cost
 RUN_AI_TESTS=1 npm test     # + one real end-to-end AI run (spends 25 credits)
 ```
 
 Free plan: **3 projects · 200 monthly credits + 150 signup bonus.**
+
+## ✦ One-click production (Vercel)
+
+```bash
+vercel link --yes --project teka-universe
+vercel --prod --yes
+```
+
+One repo, one app: the SPA ships as static assets, `/api/*` and `/preview/*`
+bridge to the same Express app on Node 24 serverless. Without model
+credentials the gateway hands runs to the local engine automatically — the
+deployment is alive out of the box. On serverless the SQLite file lives in
+`/tmp` for the instance's lifetime; point `TEKA_DATA_DIR` at a persistent
+volume for durable storage.
 
 ## ✦ Design language
 

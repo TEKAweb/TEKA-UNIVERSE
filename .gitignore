@@ -50,3 +50,5 @@ server/data/
 # ZCode Sites staging
 .zcode-site/
 .zcode-site.json
+.vercel
+.env*
