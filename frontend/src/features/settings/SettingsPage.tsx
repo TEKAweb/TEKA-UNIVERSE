@@ -2,7 +2,7 @@ import { useState } from "react";
 import { LogOut } from "lucide-react";
 import { useAuth } from "@/stores/auth";
 import { Button } from "@/components/ui/Button";
-import { Badge, Card } from "@/components/ui/primitives";
+import { Card } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/Modal";
 import { ProfileSection } from "./ProfileSection";
 import { SubscriptionSection } from "./SubscriptionSection";
@@ -19,14 +19,12 @@ function SectionHeading({ id, title, hint }: { id: string; title: string; hint?:
 }
 
 export default function SettingsPage() {
-  const mode = useAuth((s) => s.mode);
   const [confirmOut, setConfirmOut] = useState(false);
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 p-5 lg:p-8">
       <header className="flex items-center gap-3">
         <h1 className="font-display text-2xl font-bold">Settings</h1>
-        {mode === "demo" ? <Badge tone="warning">demo data</Badge> : null}
       </header>
 
       <section aria-labelledby="settings-profile">

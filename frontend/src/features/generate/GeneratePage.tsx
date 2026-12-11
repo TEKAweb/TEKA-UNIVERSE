@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, Sparkles } from "lucide-react";
-import { api, ApiError, apiMode } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { GenerationMode, GenerationRun } from "@/lib/types";
-import type { Intent } from "@/lib/engine/generator";
-import type { StyleDirection } from "@/lib/engine/registry";
-import { generateManifest } from "@/lib/engine/generator";
 import { useAuth } from "@/stores/auth";
-import { uid, sleep, formatNumber } from "@/lib/utils";
+import { sleep, formatNumber } from "@/lib/utils";
 import { Badge, Card } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
@@ -20,14 +17,13 @@ type Step = "brief" | "pipeline" | "result";
 const STEP_LABELS: Step[] = ["brief", "pipeline", "result"];
 
 export default function GeneratePage() {
-  const { user, wallet, mode: dataMode } = useAuth();
+  const { user, wallet } = useAuth();
   const [step, setStep] = useState<Step>("brief");
   const [prompt, setPrompt] = useState("");
   const [genMode, setGenMode] = useState<GenerationMode>("prompt_to_website");
   const [styleDir, setStyleDir] = useState("auto");
   const [stages, setStages] = useState<StageUi[]>(initialStages());
   const [run, setRun] = useState<GenerationRun | null>(null);
-  const [localIntent, setLocalIntent] = useState<Intent | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const cancelledRef = useRef(false);
 
@@ -42,50 +38,6 @@ export default function GeneratePage() {
     cancelledRef.current = true;
     setPanel(null);
     setStep("brief");
-  };
-
-  /** Demo feel: replay the (already computed) engine stages sequentially. */
-  const simulate = async (ordered: StageUi[]): Promise<boolean> => {
-    setStages(ordered.map((s) => ({ ...s, status: "pending" as const, ms: null })));
-    for (let i = 0; i < ordered.length; i++) {
-      if (cancelledRef.current) return false;
-      setStages((prev) => prev.map((s, idx) => (idx === i ? { ...s, status: "running" } : s)));
-      await sleep(260);
-      if (cancelledRef.current) return false;
-      setStages((prev) => prev.map((s, idx) => (idx === i ? { ...ordered[i]!, status: "done" } : s)));
-    }
-    return true;
-  };
-
-  const runLocalEngine = async (text: string) => {
-    // Honest fallback: no credits are charged, output clearly labelled as local engine.
-    const out = generateManifest({
-      prompt: text,
-      styleDirection: styleDir === "auto" ? null : (styleDir as StyleDirection),
-    });
-    setLocalIntent(out.intent);
-    const localRun: GenerationRun = {
-      id: `local_${uid("gr")}`,
-      mode: genMode,
-      prompt: text,
-      style_direction: styleDir === "auto" ? null : styleDir,
-      language: out.intent.language,
-      status: "succeeded",
-      driver: out.driver,
-      stages: out.stages.map((s) => ({ key: s.key, status: "done", ms: s.ms })),
-      result_manifest: out.manifest,
-      result_pages: out.pages,
-      tokens_in: 0,
-      tokens_out: 0,
-      credits_spent: 0,
-      error: null,
-      preview_url: null,
-      created_at: new Date().toISOString(),
-    };
-    setRun(localRun);
-    const ok = await simulate(mergeStages(localRun.stages));
-    if (!ok) return;
-    setStep("result");
   };
 
   const pollLive = async (id: string) => {
@@ -122,11 +74,11 @@ export default function GeneratePage() {
         });
         return;
       }
-      if (Date.now() - startedAt > 90_000) {
+      if (Date.now() - startedAt > 240_000) {
         setPanel({
           kind: "error",
           title: "Timed out waiting",
-          message: "The run exceeded 90 seconds without finishing. It may still complete on the server — retry to start fresh.",
+          message: "The run exceeded four minutes without finishing. It may still complete on the server — check notifications or retry.",
         });
         return;
       }
@@ -142,22 +94,10 @@ export default function GeneratePage() {
     try {
       const r = await api.createGeneration(input);
       if (cancelledRef.current) return;
-      if (dataMode === "demo") {
-        setRun(r);
-        const ok = await simulate(mergeStages(r.stages));
-        if (!ok) return;
-        void useAuth.getState().refresh();
-        setStep("result");
-        return;
-      }
       await pollLive(r.id);
     } catch (e) {
       if (cancelledRef.current) return;
       if (e instanceof ApiError) {
-        if (e.code === "demo_mode") {
-          await runLocalEngine(text);
-          return;
-        }
         if (e.status === 402) {
           setPanel({
             kind: "credits",
@@ -187,7 +127,6 @@ export default function GeneratePage() {
     cancelledRef.current = false;
     setPanel(null);
     setRun(null);
-    setLocalIntent(null);
     setStages(initialStages());
     setStep("pipeline");
     void startRun(text);
@@ -200,7 +139,6 @@ export default function GeneratePage() {
       <div className="flex flex-wrap items-center justify-between gap-3 pb-5">
         <div className="flex items-center gap-3">
           <h1 className="font-display text-2xl font-bold">Generate with AI</h1>
-          {dataMode === "demo" ? <Badge tone="warning">demo data</Badge> : null}
         </div>
         <div className="flex items-center gap-1.5 text-2xs">
           {STEP_LABELS.map((label, i) => (
@@ -228,7 +166,6 @@ export default function GeneratePage() {
           styleDirection={styleDir}
           onStyleDirectionChange={setStyleDir}
           balance={balance}
-          demo={dataMode === "demo"}
           onRun={handleRun}
         />
       ) : null}
@@ -241,7 +178,7 @@ export default function GeneratePage() {
               {genMode.replace(/_/g, " ")} · {cost} cr · balance {formatNumber(balance)}
             </span>
           </div>
-          <StageList stages={stages} demoEngine={dataMode === "demo" || apiMode() === "demo"} />
+          <StageList stages={stages} />
           {panel ? (
             <div
               className={cn(
@@ -265,7 +202,7 @@ export default function GeneratePage() {
       ) : null}
 
       {step === "result" && run ? (
-        <ResultStep key={run.id} run={run} localIntent={localIntent} onDiscard={backToBrief} />
+        <ResultStep key={run.id} run={run} onDiscard={backToBrief} />
       ) : null}
 
       {step !== "brief" ? (

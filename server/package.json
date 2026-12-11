@@ -1,0 +1,21 @@
+{
+  "name": "teka-universe-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "bundle:shared": "node scripts/bundle-shared.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "bcryptjs": "2.4.3",
+    "express": "4.21.2",
+    "z-ai-web-dev-sdk": "0.0.18"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2"
+  }
+}

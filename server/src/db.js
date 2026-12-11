@@ -1,0 +1,347 @@
+/**
+ * TEKA UNIVERSE — persistence layer (SQLite via node:sqlite, WAL mode).
+ * One real database file; no mock tables. Plans mirror backend/config/teka.php.
+ */
+
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { nowIso, newId, newToken, sha256 } from "./util.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const dataDir = process.env.TEKA_DATA_DIR ?? join(here, "..", "data");
+mkdirSync(dataDir, { recursive: true });
+
+export const db = new DatabaseSync(join(dataDir, "teka.db"));
+db.exec("PRAGMA journal_mode = WAL");
+db.exec("PRAGMA foreign_keys = ON");
+
+/** node:sqlite has no .transaction() helper — manual BEGIN/COMMIT with rollback. */
+export function withTransaction(fn) {
+  db.exec("BEGIN");
+  try {
+    const out = fn();
+    db.exec("COMMIT");
+    return out;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL,
+  locale TEXT NOT NULL DEFAULT 'en',
+  theme TEXT NOT NULL DEFAULT 'dark',
+  avatar_color TEXT NOT NULL DEFAULT '#8657FF',
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL,
+  last_used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plans (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  description TEXT,
+  price_monthly REAL,
+  pricing_status TEXT NOT NULL DEFAULT 'pending_integration',
+  credits_monthly INTEGER NOT NULL,
+  max_projects INTEGER NOT NULL,
+  features TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS wallets (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  balance INTEGER NOT NULL DEFAULT 0,
+  monthly_allowance INTEGER NOT NULL DEFAULT 0,
+  allowance_reset_at TEXT
+);
+CREATE TABLE IF NOT EXISTS subscriptions (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'active',
+  plan_code TEXT NOT NULL DEFAULT 'free',
+  current_period_start TEXT,
+  current_period_end TEXT
+);
+CREATE TABLE IF NOT EXISTS credit_transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount INTEGER NOT NULL,
+  balance_after INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  meta TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  description TEXT,
+  category TEXT NOT NULL DEFAULT 'website',
+  status TEXT NOT NULL DEFAULT 'draft',
+  tech_stack TEXT NOT NULL DEFAULT '{}',
+  theme_direction TEXT,
+  manifest TEXT NOT NULL,
+  preview_token TEXT UNIQUE,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_opened_at TEXT,
+  deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS project_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  message TEXT,
+  manifest TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, version)
+);
+CREATE TABLE IF NOT EXISTS generation_runs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  style_direction TEXT,
+  language TEXT NOT NULL DEFAULT 'en',
+  status TEXT NOT NULL DEFAULT 'queued',
+  driver TEXT,
+  stages TEXT NOT NULL DEFAULT '[]',
+  result_manifest TEXT,
+  result_pages TEXT,
+  tokens_in INTEGER NOT NULL DEFAULT 0,
+  tokens_out INTEGER NOT NULL DEFAULT 0,
+  credits_spent INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  preview_token TEXT,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE TABLE IF NOT EXISTS generation_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id TEXT NOT NULL REFERENCES generation_runs(id) ON DELETE CASCADE,
+  stage TEXT NOT NULL,
+  message TEXT NOT NULL,
+  level TEXT NOT NULL DEFAULT 'info',
+  payload TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  data TEXT,
+  read_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS activity_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  subject_type TEXT,
+  subject_id TEXT,
+  meta TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id, deleted_at, updated_at);
+CREATE INDEX IF NOT EXISTS idx_runs_user ON generation_runs(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_events_run ON generation_events(run_id, id);
+CREATE INDEX IF NOT EXISTS idx_tx_user ON credit_transactions(user_id, id);
+CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, created_at);
+`);
+
+/* ── plans seed (server-enforced, mirrors backend/config/teka.php) ── */
+const PLANS = [
+  {
+    id: "pl_free", code: "free", name: "Free", description: "Explore the universe",
+    price_monthly: null, pricing_status: "pending_integration", credits_monthly: 200, max_projects: 3,
+    features: { live_preview: true, code_export: false, advanced_motion: false },
+  },
+  {
+    id: "pl_pro", code: "pro", name: "Pro", description: "For professionals",
+    price_monthly: null, pricing_status: "pending_integration", credits_monthly: 2000, max_projects: 50,
+    features: { live_preview: true, code_export: true, advanced_motion: true, fullstack: true },
+  },
+  {
+    id: "pl_business", code: "business", name: "Business", description: "For teams and agencies",
+    price_monthly: null, pricing_status: "pending_integration", credits_monthly: 6000, max_projects: 250,
+    features: { live_preview: true, code_export: true, advanced_motion: true, fullstack: true, teams: true },
+  },
+];
+
+const insertPlan = db.prepare(
+  `INSERT INTO plans (id, code, name, description, price_monthly, pricing_status, credits_monthly, max_projects, features)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+   ON CONFLICT (code) DO UPDATE SET
+     name = excluded.name, description = excluded.description, credits_monthly = excluded.credits_monthly,
+     max_projects = excluded.max_projects, features = excluded.features`,
+);
+for (const p of PLANS) insertPlan.run(p.id, p.code, p.name, p.description, p.price_monthly, p.pricing_status, p.credits_monthly, p.max_projects, JSON.stringify(p.features));
+
+/** Server-enforced credit costs (config/teka.php parity; prompt_to_layout defaults like the wizard). */
+export const CREDIT_COSTS = {
+  prompt_to_website: 25,
+  prompt_to_layout: 25,
+  ai_redesign: 15,
+  ai_refactor: 12,
+  ai_bug_fix: 10,
+  prompt_to_component: 8,
+  prompt_to_section: 5,
+  content_generation: 4,
+};
+export const SIGNUP_BONUS = 150;
+export const ALLOWANCE_RESET_DAYS = 30;
+export const MAX_PROMPT_BYTES = 8192;
+
+export const PLAN_FEATURES = Object.fromEntries(PLANS.map((p) => [p.code, p]));
+
+/* ── row → API shape helpers ── */
+
+function planRow(row) {
+  return row && {
+    id: row.id, code: row.code, name: row.name, description: row.description,
+    price_monthly: row.price_monthly, pricing_status: row.pricing_status,
+    credits_monthly: row.credits_monthly, max_projects: row.max_projects,
+    features: JSON.parse(row.features ?? "{}"),
+  };
+}
+
+export function getPlan(code) {
+  return planRow(db.prepare("SELECT * FROM plans WHERE code = ?").get(code));
+}
+
+export function allPlans() {
+  return db.prepare("SELECT * FROM plans ORDER BY credits_monthly ASC").all().map(planRow);
+}
+
+export function userRow(id) {
+  return db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+}
+
+export function userShape(row) {
+  return {
+    id: row.id, name: row.name, email: row.email, locale: row.locale, theme: row.theme,
+    avatar_color: row.avatar_color, is_admin: Boolean(row.is_admin), created_at: row.created_at,
+  };
+}
+
+export function walletShape(userId) {
+  const w = db.prepare("SELECT * FROM wallets WHERE user_id = ?").get(userId);
+  return { balance: w?.balance ?? 0, monthly_allowance: w?.monthly_allowance ?? 0, allowance_reset_at: w?.allowance_reset_at ?? null };
+}
+
+export function subscriptionShape(userId) {
+  const s = db.prepare("SELECT * FROM subscriptions WHERE user_id = ?").get(userId);
+  const plan = getPlan(s?.plan_code ?? "free");
+  return {
+    status: s?.status ?? "active",
+    current_period_start: s?.current_period_start ?? null,
+    current_period_end: s?.current_period_end ?? null,
+    plan,
+  };
+}
+
+/** Creates the full account bundle: user + wallet + subscription + signup bonus ledger rows. */
+export function createAccount({ name, email, passwordHash }) {
+  const id = newId("u");
+  const now = nowIso();
+  const resetAt = new Date(Date.now() + ALLOWANCE_RESET_DAYS * 86400_000).toISOString().slice(0, 10);
+  withTransaction(() => {
+    db.prepare(
+      "INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).run(id, name, email, passwordHash, now);
+    db.prepare("INSERT INTO subscriptions (user_id, status, plan_code, current_period_start) VALUES (?, 'active', 'free', ?)").run(id, now);
+    db.prepare("INSERT INTO wallets (user_id, balance, monthly_allowance, allowance_reset_at) VALUES (?, 0, ?, ?)").run(id, getPlan("free").credits_monthly, resetAt);
+    grantCredits(id, SIGNUP_BONUS, "signup_bonus", null);
+    grantCredits(id, getPlan("free").credits_monthly, "monthly_allowance", { plan: "free" });
+    pushNotification(id, "welcome", "Welcome to TEKA UNIVERSE",
+      "Describe a website in the Generate studio and watch real AI build it — every run is verifiable, nothing is simulated.");
+  });
+  return id;
+}
+
+/** Grants credits inside a ledger row. Caller must be inside a transaction or accept autocommit. */
+export function grantCredits(userId, amount, reason, meta) {
+  const w = db.prepare("SELECT * FROM wallets WHERE user_id = ?").get(userId);
+  const balance = w.balance + amount;
+  db.prepare("UPDATE wallets SET balance = ? WHERE user_id = ?").run(balance, userId);
+  db.prepare(
+    "INSERT INTO credit_transactions (user_id, amount, balance_after, reason, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(userId, amount, balance, reason, meta ? JSON.stringify(meta) : null, nowIso());
+  return balance;
+}
+
+/** Atomically charges credits. Returns null when balance is insufficient. */
+export function chargeCredits(userId, amount, reason, meta) {
+  return withTransaction(() => {
+    const w = db.prepare("SELECT * FROM wallets WHERE user_id = ?").get(userId);
+    if (!w || w.balance < amount) return null;
+    const balance = w.balance - amount;
+    db.prepare("UPDATE wallets SET balance = ? WHERE user_id = ?").run(balance, userId);
+    db.prepare(
+      "INSERT INTO credit_transactions (user_id, amount, balance_after, reason, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run(userId, -amount, balance, reason, meta ? JSON.stringify(meta) : null, nowIso());
+    return balance;
+  });
+}
+
+export function pushNotification(userId, type, title, body, data = null) {
+  db.prepare(
+    "INSERT INTO notifications (id, user_id, type, title, body, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(newId("n"), userId, type, title, body, data ? JSON.stringify(data) : null, nowIso());
+}
+
+export function pushActivity(userId, action, subjectType = null, subjectId = null, meta = null) {
+  db.prepare(
+    "INSERT INTO activity_log (user_id, action, subject_type, subject_id, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(userId, action, subjectType, subjectId, meta ? JSON.stringify(meta) : null, nowIso());
+}
+
+export function recordToken(userId, rawToken, days = 30) {
+  const id = newId("tok");
+  const expiresAt = new Date(Date.now() + days * 86400_000).toISOString();
+  db.prepare("INSERT INTO tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(id, userId, sha256(rawToken), expiresAt, nowIso());
+  return id;
+}
+
+export function revokeToken(rawToken) {
+  db.prepare("DELETE FROM tokens WHERE token_hash = ?").run(sha256(rawToken));
+}
+
+export function tokenUser(rawToken) {
+  const row = db.prepare(
+    `SELECT u.* FROM tokens t JOIN users u ON u.id = t.user_id
+     WHERE t.token_hash = ? AND t.expires_at > ?`,
+  ).get(sha256(rawToken), nowIso());
+  return row ?? null;
+}
+
+/** Grants the monthly allowance when the reset date has passed (real ledger row). */
+export function refreshAllowance(userId) {
+  const w = db.prepare("SELECT * FROM wallets WHERE user_id = ?").get(userId);
+  if (!w?.allowance_reset_at) return;
+  if (w.allowance_reset_at > nowIso().slice(0, 10)) return;
+  const sub = db.prepare("SELECT * FROM subscriptions WHERE user_id = ?").get(userId);
+  const plan = getPlan(sub?.plan_code ?? "free");
+  const nextReset = new Date(Date.now() + ALLOWANCE_RESET_DAYS * 86400_000).toISOString().slice(0, 10);
+  withTransaction(() => {
+    grantCredits(userId, plan.credits_monthly, "monthly_allowance", { plan: plan.code });
+    db.prepare("UPDATE wallets SET monthly_allowance = ?, allowance_reset_at = ? WHERE user_id = ?")
+      .run(plan.credits_monthly, nextReset, userId);
+  });
+}

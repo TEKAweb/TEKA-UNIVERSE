@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Accessibility } from "lucide-react";
-import { apiMode } from "@/lib/api";
+
 import { presetByKey } from "@/lib/manifestToHtml";
 import { Badge } from "@/components/ui/primitives";
 import PresetLab from "./PresetLab";
@@ -41,7 +41,6 @@ export default function MotionLabPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {apiMode() === "demo" ? <Badge tone="warning">demo data</Badge> : null}
             <Badge tone="neutral">
               <Accessibility className="size-3" />
               prefers-reduced-motion respected

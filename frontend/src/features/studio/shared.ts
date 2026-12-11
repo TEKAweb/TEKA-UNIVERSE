@@ -21,7 +21,7 @@ export function makeLog(text: string, kind: LogKind = "info"): StudioLogEntry {
   return { id: logSeq, at, text, kind };
 }
 
-/** Human-readable message from an unknown API failure (live ApiError or demo backend throws). */
+/** Human-readable message from an unknown API failure (live ApiError). */
 export function errText(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;

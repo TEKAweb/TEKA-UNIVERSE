@@ -4,16 +4,15 @@ import { ArrowLeft, Check, Languages } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/primitives";
-import { ApiError, apiMode } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { toast } from "@/stores/toast";
 import { t, type Lang } from "@/features/landing/i18n";
 
 /**
- * AuthPage — sign in / create account.
- * Honest by design: when the backend is unreachable the page says so and offers
- * the explicit demo workspace path. No fake authentication, ever.
+ * AuthPage — sign in / create account. Real credentials only; when the backend
+ * is unreachable the page says so plainly. No fake authentication, ever.
  */
 
 const LANG_KEY = "teka.lang";
@@ -36,9 +35,8 @@ export default function AuthPage() {
   const navigate = useNavigate();
   const login = useAuth((s) => s.login);
   const register = useAuth((s) => s.register);
-  const enterDemo = useAuth((s) => s.enterDemo);
   const loading = useAuth((s) => s.loading);
-  const mode = useAuth((s) => s.mode);
+  const backendDown = useAuth((s) => s.backendDown);
 
   const [lang, setLang] = useState<Lang>(readLang);
   const [tab, setTab] = useState<Tab>("signin");
@@ -47,8 +45,6 @@ export default function AuthPage() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [showDemo, setShowDemo] = useState(apiMode() === "demo");
-  const [demoBusy, setDemoBusy] = useState(false);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -64,7 +60,6 @@ export default function AuthPage() {
   const tr = useCallback((key: string) => t(lang, key), [lang]);
   const toggleLang = useCallback(() => setLang((l) => (l === "en" ? "fa" : "en")), []);
   const display = lang === "fa" ? "font-fa" : "font-display";
-  const demoVisible = mode === "demo" || showDemo;
 
   const extractError = useCallback(
     (err: ApiError): string => {
@@ -95,32 +90,12 @@ export default function AuthPage() {
       navigate("/app");
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.status === 0 || err.code === "network_unreachable") {
-          setShowDemo(true);
-          if (err.code !== "demo_mode") setError(extractError(err));
-        } else {
-          setError(extractError(err));
-        }
+        setError(extractError(err));
       } else if (err instanceof Error) {
         setError(err.message);
       } else {
         setError(tr("auth.errGeneric"));
       }
-    }
-  };
-
-  const onEnterDemo = async (): Promise<void> => {
-    setDemoBusy(true);
-    setError(null);
-    try {
-      await enterDemo();
-      toast("info", tr("auth.toastDemo"));
-      navigate("/app");
-    } catch (err) {
-      if (err instanceof ApiError) setError(extractError(err));
-      else setError(tr("auth.errGeneric"));
-    } finally {
-      setDemoBusy(false);
     }
   };
 
@@ -283,16 +258,13 @@ export default function AuthPage() {
               </Button>
             </form>
 
-            {demoVisible ? (
+            {backendDown ? (
               <div className="mt-6 rounded-xl border border-warning/30 bg-warning/5 p-4">
                 <div className="flex items-center gap-2">
-                  <Badge tone="warning">{tr("auth.demoBadge")}</Badge>
-                  <span className="text-sm font-medium">{tr("auth.demoTitle")}</span>
+                  <Badge tone="warning">offline</Badge>
+                  <span className="text-sm font-medium">The API server is unreachable</span>
                 </div>
-                <p className="mt-1.5 text-xs text-ink-muted">{tr("auth.demoBody")}</p>
-                <Button variant="outline" size="sm" className="mt-3 w-full" loading={demoBusy} onClick={onEnterDemo}>
-                  {tr("auth.demoBtn")}
-                </Button>
+                <p className="mt-1.5 text-xs text-ink-muted">Sign-in is disabled until the backend answers. There is no demo data — everything in TEKA UNIVERSE is served live.</p>
               </div>
             ) : null}
           </div>

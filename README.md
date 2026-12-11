@@ -1,111 +1,103 @@
 <div align="center">
 
-# TEKA UNIVERSE
+# ✦ TEKA UNIVERSE
 
-**Imagine Anything. Build Everything.**
+### Imagine Anything. Build Everything.
 
-An AI-powered universe for creating exceptional websites and web applications —
-from a natural-language brief to a generated multi-page site, refined in a professional
-visual studio, a motion laboratory and a source-code editor, then exported as real code.
+**Type one sentence. Watch a universe build your website — real AI, real code, real motion.**
 
-[Architecture](docs/ARCHITECTURE.md) · [API contract](docs/API.md) · [Database](docs/DATABASE.md) · [AI orchestration](docs/AI-ORCHESTRATION.md) · [Security](docs/SECURITY.md) · [Roadmap](docs/ROADMAP.md) · [Phase 0 audit](docs/PHASE-0-AUDIT.md)
+![status](https://img.shields.io/badge/status-live-8657FF?style=flat-square)
+![AI](https://img.shields.io/badge/AI-real%20LLM%20%C2%B7%20no%20mocks-4B9DFF?style=flat-square)
+![tests](https://img.shields.io/badge/tests-24%2F24-2ECC8F?style=flat-square)
+![stack](https://img.shields.io/badge/React%20%C2%B7%20TypeScript%20%C2%B7%20Node-F5F5FA?style=flat-square&labelColor=101321)
+![license](https://img.shields.io/badge/license-MIT-A7A2BC?style=flat-square)
+
+<br>
+
+<table><tr><td align="center" bgcolor="#08090F">
+<code>#08090F</code>&nbsp;<code>#101321</code>&nbsp;<code style="color:#8657FF">#8657FF</code>&nbsp;<code style="color:#4B9DFF">#4B9DFF</code>&nbsp;<code style="color:#F5F5FA">#F5F5FA</code>&nbsp;<code style="color:#A7A2BC">#A7A2BC</code><br>
+<i>Deep Obsidian · Midnight · Electric Violet · Cyber Blue · Soft White · Muted Lavender</i>
+</td></tr></table>
 
 </div>
 
 ---
 
-## What is in this repository
+> *One brief. Ten stages. Zero fakery.*
 
-```
-TEKA-UNIVERSE/
-├── frontend/   React 18 + TypeScript + Vite + Tailwind CSS — the Universe client
-├── backend/    Laravel 12 REST API — auth, projects, credits, plans, AI orchestration
-├── docs/       Engineering blueprints (the binding contracts for both sides)
-└── .github/    CI (phpunit + vitest/build) and Dependabot
-```
+## ✦ The experience
 
-## Status (v0.1.0 bootstrap)
+**1 · Describe** — A single sentence: *"A luxury restaurant called Ramine, dark and elegant, with online reservations."*
 
-| Area | State |
+**2 · Watch** — A 10-stage pipeline runs live — intent → requirements → page plan → design system → components → codegen → validation → compile → error detection → refinement. Every stage is logged, timed and token-counted. You see exactly what the machine thinks.
+
+**3 · Refine** — The Visual Studio opens: canvas, layers, inspector, console — and **Monaco** with the real source code underneath. Select a block, edit its text, save the code, replay the motion.
+
+**4 · Move** — The Motion Laboratory assigns cinematic presets (`cinematic`, `blurReveal`, `parallaxDrift`…) with per-parameter control — EN and FA, RTL-aware.
+
+**5 · Ship** — Export standalone HTML, share a CSP-hardened public preview, keep versioning server-side.
+
+<br>
+
+<p align="center">
+<img src="docs/screenshots/studio.png" alt="TEKA UNIVERSE — Visual Studio" width="820">
+</p>
+
+## ✦ Nothing here is simulated
+
+This project has one non-negotiable rule: **every success is verifiable, every failure is honest.**
+
+| Guarantee | Reality |
 | --- | --- |
-| Design system, dark/light themes, token registry | Done |
-| Cinematic landing (EN/FA + RTL, canvas particle engine) | Done |
-| Auth (register/login/logout, Sanctum Bearer) | Done — client + API + tests |
-| Universe Dashboard (projects CRUD, search, filters, context menus, stats, credits, activity) | Done — live API + clearly-labelled demo mode |
-| AI generation engine (10-stage pipeline, deterministic `teka-local-v1` driver, LLM adapters for OpenAI-compatible + Anthropic behind env keys) | Core done |
-| Generation wizard (brief → live pipeline events → result preview → accept into project) | Done |
-| Visual Studio (canvas with select/drag-reorder/inline text edit, layers, components, inspector, console, timeline, Monaco code view with honest round-trip sync, undo/redo, versions, export) | Core done |
-| Motion Laboratory (12 presets, parameter stage, NL instruction parser EN/FA, assign to blocks, CSS export) | Core done |
-| Credits ledger, plans, quotas (server-enforced) | Done — payments intentionally **not** faked (`501 payments_pending_integration`) |
-| Preview publisher (static HTML + strict CSP, signed token) | Done |
-| Tests | Backend: 8 feature suites + unit (run in CI) · Frontend: vitest (13 passing) |
-| Screenshot-to-website, containerized runtime, Playwright E2E, payments, teams | Planned — see [ROADMAP](docs/ROADMAP.md) |
+| AI generation | Real LLM calls through a server-side gateway. Model, tokens and stage timings are recorded per run |
+| Credits | Charged server-side, refunded automatically on failure or cancel — the ledger is the source of truth |
+| Data | One real database. No seed scripts pretending to be projects, no localStorage stand-ins |
+| Payments | `501 payments_pending_integration` — pricing waits for a real provider instead of pretending |
+| Quotas & auth | Enforced server-side (plan limits, ownership policies, bcrypt, SHA-256 session tokens) |
 
-> **Honesty policy:** no dead buttons, no fake AI results, no placeholder features presented as done.
-> When the backend is unreachable the frontend switches to an explicitly-labelled **demo mode**
-> powered by the same local generation engine.
+## ✦ Inside the box
 
-## Quick start
+| Layer | Stack | Role |
+| --- | --- | --- |
+| `frontend/` | React 18 · TypeScript · Vite · Tailwind · Zustand · Monaco | Landing (EN/FA · RTL), dashboard, generation wizard, Visual Studio, Motion Lab, settings |
+| `server/` | Node 24 · Express · `node:sqlite` · z-ai-web-dev-sdk | The live runtime: full `/api/v1` REST contract, AI gateway, credits, preview runtime |
+| `backend/` | Laravel 12 · PHP 8.2 | Self-host parity API — same contract, migrations, policies and PHPUnit suites for PHP stacks |
+| `docs/` | — | The binding blueprints: [architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [database](docs/DATABASE.md) · [AI](docs/AI-ORCHESTRATION.md) · [security](docs/SECURITY.md) · [roadmap](docs/ROADMAP.md) |
 
-### Frontend
+## ✦ Quick start
 
 ```bash
-cd frontend
-npm install
-npm run dev        # http://localhost:3000
-npm run typecheck  # tsc --noEmit
-npm test           # vitest
-npm run build      # production build
+# 1 — frontend
+cd frontend && npm install && npm run build
+
+# 2 — runtime server (bundles the shared design/manifest libs first)
+cd ../server && npm install && npm run bundle:shared
+
+# 3 — launch everything on one port
+npm start        # → http://localhost:3000
 ```
-
-Without a running backend the app boots in demo mode (labelled in the UI).
-
-### Backend (requires PHP 8.2+, Composer)
 
 ```bash
-cd backend
-composer install
-cp .env.example .env
-php artisan key:generate
-
-# Local development with SQLite:
-touch database/database.sqlite
-# in .env: DB_CONNECTION=sqlite, DB_DATABASE=database/database.sqlite
-
-php artisan migrate --seed
-php artisan serve  # http://127.0.0.1:8000  (API base: /api/v1)
-php artisan test   # full feature + unit suite
+npm test                    # 24 contract tests, no AI cost
+RUN_AI_TESTS=1 npm test     # + one real end-to-end AI run (spends 25 credits)
 ```
 
-Production targets MySQL 8 (`DB_CONNECTION=mysql` in `.env`). Schema is driver-portable.
+Free plan: **3 projects · 200 monthly credits + 150 signup bonus.**
 
-### Connecting the two
+## ✦ Design language
 
-`frontend/.env` → `VITE_API_URL=http://127.0.0.1:8000/api/v1` (or rely on the dev proxy `/api` → port 8000).
+Cinematic by construction — one token registry drives the platform *and* every generated site:
+`Deep Obsidian #08090F` stage · `Midnight #101321` panels · `Electric Violet #8657FF` action ·
+`Cyber Blue #4B9DFF` signal · `Soft White #F5F5FA` ink · `Muted Lavender #A7A2BC` whisper.
 
-### AI drivers (server-side only)
+Twelve design directions — *minimal, luxury, editorial, brutalist, futuristic, glassmorphism,
+neobrutalism, corporate, creative, experimental, 3D immersive, retro-future* — each locked to
+curated palettes, font pairs and radii. Persian output switches to **Vazirmatn + RTL** automatically.
 
-| Env var | Effect |
-| --- | --- |
-| `AI_DRIVER=local` (default) | Deterministic engine — always available, no keys needed |
-| `AI_DRIVER=openai` + `AI_OPENAI_KEY` (+ optional `AI_OPENAI_BASE_URL`, `AI_OPENAI_MODEL`) | OpenAI-compatible gateway |
-| `AI_DRIVER=anthropic` + `AI_ANTHROPIC_KEY` | Anthropic Messages API |
+---
 
-Keys never reach the frontend; the driver actually used is recorded on every run and shown in the UI.
+<div align="center">
 
-## Engineering docs
+<sub>Built under a Deep Obsidian sky. <a href="#-teka-universe">Back to the top</a></sub>
 
-| Document | Content |
-| --- | --- |
-| [PHASE-0-AUDIT.md](docs/PHASE-0-AUDIT.md) | Repository + environment audit, compatibility report, risks, tooling decisions |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Runtime architecture, monorepo layout, manifest model, motion/performance budgets |
-| [API.md](docs/API.md) | Full REST contract (`/api/v1`), error codes, credit costs |
-| [DATABASE.md](docs/DATABASE.md) | Schema, integrity rules, ledger discipline, seeder |
-| [AI-ORCHESTRATION.md](docs/AI-ORCHESTRATION.md) | Gateway, drivers, 10-stage pipeline, guardrails |
-| [SECURITY.md](docs/SECURITY.md) | AuthN/AuthZ, CSP preview isolation, throttling, audit log, secrets policy |
-| [ROADMAP.md](docs/ROADMAP.md) | Phase status board + ordered upcoming work |
-| [DESIGN-UNIVERSE.json](docs/DESIGN-UNIVERSE.json) | Token registry consumed by both engines (parity by construction) |
-
-## License
-
-Proprietary — © 2026 TEKA. All rights reserved until a license is chosen by the owner.
+</div>

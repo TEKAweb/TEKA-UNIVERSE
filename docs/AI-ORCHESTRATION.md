@@ -55,9 +55,19 @@ LLM drivers run the same stage list; when a stage is model-driven its payload re
 
 LLM drivers count `tokens_in/tokens_out` per run; `config/teka.php` holds per-model price estimates for a monthly cost report (admin endpoint scheduled Phase 8). Local driver always reports zeros.
 
-## 5. Frontend contract (demo parity)
+## 5. Runtime note (updated)
 
-`frontend/src/lib/engine` implements the same registry + planner in TypeScript so the product works when the backend is offline (sandbox preview). Demo mode is **explicitly labelled** in the UI (banner + wizard chip "local engine — demo data"), and demo usage never writes server state.
+The **live runtime** is `server/` (Node 24 + Express + SQLite): it implements the same `/api/v1`
+contract with the **z-ai-web-dev-sdk GLM driver** as the primary and only generation driver —
+every LLM stage is schema-validated, retried once on violation, and any surviving failure marks
+the run `failed` with a full automatic credit refund. Token counts are taken from real provider
+usage. Deterministic stages (codegen, dependency validation, compile, error detection,
+refinement) run as real code over the model's manifest using the shared renderer bundle.
+
+The TypeScript engine in `frontend/src/lib/engine` remains as the registry/planner reference
+used by unit tests; the Laravel `LocalTemplateDriver` stays available for PHP self-hosters as an
+explicitly-labelled driver (`driver` is always shown in the UI). No demo data mode exists in the
+frontend anymore — if the backend is unreachable, the UI says so plainly.
 
 ## 6. Guardrails
 

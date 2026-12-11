@@ -1,0 +1,216 @@
+/** Project CRUD + versions — every query is ownership-scoped, soft delete honored. */
+
+import { Router } from "express";
+import rateLimit from "./ratelimit.js";
+import { authenticate } from "./auth.js";
+import {
+  db, getPlan, pushActivity, pushNotification, chargeCredits,
+} from "./db.js";
+import { newId, newToken, nowIso, slugify } from "./util.js";
+import { projectShape, versionShape, paginate } from "./resources.js";
+import { validateManifest } from "../dist/shared.mjs";
+
+const CATEGORIES = ["website", "landing", "portfolio", "shop", "dashboard", "blog", "other"];
+
+function findOwned(req, res) {
+  const row = db.prepare(
+    "SELECT * FROM projects WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+  ).get(req.params.id, req.user.id);
+  if (!row) {
+    res.status(404).json({ message: "Project not found.", code: "not_found" });
+    return null;
+  }
+  return row;
+}
+
+function touchUpdated(id) {
+  db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(nowIso(), id);
+}
+
+export function projectRoutes() {
+  const r = Router();
+  r.use(authenticate);
+
+  r.get("/", rateLimit(), (req, res) => {
+    let rows = db.prepare(
+      "SELECT * FROM projects WHERE user_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC",
+    ).all(req.user.id);
+    const { search, category, status } = req.query;
+    if (search) rows = rows.filter((p) => p.name.toLowerCase().includes(String(search).toLowerCase()));
+    if (category && category !== "all") rows = rows.filter((p) => p.category === category);
+    if (status && status !== "all") rows = rows.filter((p) => p.status === status);
+    res.json(paginate(rows, req));
+  });
+
+  r.post("/", rateLimit(), (req, res) => {
+    const body = req.body ?? {};
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (name.length < 1 || name.length > 120) {
+      return res.status(422).json({ message: "Project name must be 1-120 characters.", code: "validation_failed" });
+    }
+    const quota = planQuota(req.user.id);
+    const count = db.prepare("SELECT COUNT(*) AS c FROM projects WHERE user_id = ? AND deleted_at IS NULL").get(req.user.id).c;
+    if (count >= quota.max_projects) {
+      return res.status(422).json({
+        message: `Your ${quota.name} plan allows ${quota.max_projects} projects. Upgrade in Settings to raise the limit.`,
+        code: "quota_exceeded",
+      });
+    }
+    const manifest = body.manifest ?? null;
+    if (manifest) {
+      const errs = validateManifest(manifest);
+      if (errs.length) return res.status(422).json({ message: `Invalid manifest: ${errs[0]}`, code: "invalid_manifest" });
+    }
+    const id = newId("pr");
+    const now = nowIso();
+    const themeDirection = manifest?.theme?.direction ?? null;
+    db.prepare(
+      `INSERT INTO projects (id, user_id, name, slug, description, category, status, tech_stack, theme_direction, manifest, preview_token, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id, req.user.id, name, slugify(name),
+      typeof body.description === "string" ? body.description.slice(0, 500) : null,
+      CATEGORIES.includes(body.category) ? body.category : "website",
+      JSON.stringify({ framework: "teka-static", css: "custom" }),
+      themeDirection, JSON.stringify(manifest ?? createSkeletonManifest()), newToken(), now, now,
+    );
+    db.prepare("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, 1, ?, ?, ?)")
+      .run(id, "Initial version", db.prepare("SELECT manifest FROM projects WHERE id = ?").get(id).manifest, now);
+    pushActivity(req.user.id, "project.created", "project", id, { name });
+    touchUpdated(id);
+    res.status(201).json(projectShape(db.prepare("SELECT * FROM projects WHERE id = ?").get(id)));
+  });
+
+  r.get("/:id", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    db.prepare("UPDATE projects SET last_opened_at = ? WHERE id = ?").run(nowIso(), row.id);
+    res.json(projectShape(row));
+  });
+
+  r.patch("/:id", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const body = req.body ?? {};
+    if (body.manifest !== undefined) {
+      const errs = validateManifest(body.manifest);
+      if (errs.length) return res.status(422).json({ message: `Invalid manifest: ${errs[0]}`, code: "invalid_manifest" });
+    }
+    const next = {
+      name: typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 120) : row.name,
+      description: body.description !== undefined ? (typeof body.description === "string" ? body.description.slice(0, 500) : null) : row.description,
+      category: CATEGORIES.includes(body.category) ? body.category : row.category,
+      status: ["draft", "published", "archived"].includes(body.status) ? body.status : row.status,
+      manifest: body.manifest !== undefined ? JSON.stringify(body.manifest) : row.manifest,
+      theme_direction: body.manifest?.theme?.direction ?? row.theme_direction,
+    };
+    db.prepare(
+      "UPDATE projects SET name = ?, description = ?, category = ?, status = ?, manifest = ?, theme_direction = ?, updated_at = ? WHERE id = ?",
+    ).run(next.name, next.description, next.category, next.status, next.manifest, next.theme_direction, nowIso(), row.id);
+    pushActivity(req.user.id, "project.updated", "project", row.id, { name: next.name });
+    res.json(projectShape(db.prepare("SELECT * FROM projects WHERE id = ?").get(row.id)));
+  });
+
+  r.delete("/:id", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    db.prepare("UPDATE projects SET deleted_at = ? WHERE id = ?").run(nowIso(), row.id);
+    pushActivity(req.user.id, "project.deleted", "project", row.id, { name: row.name });
+    res.json({ message: "Project moved to trash." });
+  });
+
+  r.post("/:id/duplicate", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const quota = planQuota(req.user.id);
+    const count = db.prepare("SELECT COUNT(*) AS c FROM projects WHERE user_id = ? AND deleted_at IS NULL").get(req.user.id).c;
+    if (count >= quota.max_projects) {
+      return res.status(422).json({ message: `Your ${quota.name} plan allows ${quota.max_projects} projects.`, code: "quota_exceeded" });
+    }
+    const id = newId("pr");
+    const now = nowIso();
+    db.prepare(
+      `INSERT INTO projects (id, user_id, name, slug, description, category, status, tech_stack, theme_direction, manifest, preview_token, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, req.user.id, `${row.name} (copy)`, slugify(`${row.name}-copy`), row.description, row.category, "draft",
+      row.tech_stack, row.theme_direction, row.manifest, newToken(), now, now);
+    db.prepare("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, 1, ?, ?, ?)")
+      .run(id, "Duplicated from original", row.manifest, now);
+    pushActivity(req.user.id, "project.duplicated", "project", id, { source: row.id });
+    res.status(201).json(projectShape(db.prepare("SELECT * FROM projects WHERE id = ?").get(id)));
+  });
+
+  r.post("/:id/archive", rateLimit(), (req, res) => transition(req, res, "archived"));
+  r.post("/:id/unarchive", rateLimit(), (req, res) => transition(req, res, "draft"));
+
+  r.get("/:id/versions", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const versions = db.prepare(
+      "SELECT * FROM project_versions WHERE project_id = ? ORDER BY version DESC",
+    ).all(row.id);
+    const page = paginate(versions, req);
+    res.json({ data: page.data.map(versionShape), meta: page.meta });
+  });
+
+  r.post("/:id/versions", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const manifest = req.body?.manifest;
+    if (!manifest) return res.status(422).json({ message: "manifest is required.", code: "validation_failed" });
+    const errs = validateManifest(manifest);
+    if (errs.length) return res.status(422).json({ message: `Invalid manifest: ${errs[0]}`, code: "invalid_manifest" });
+    const last = db.prepare("SELECT MAX(version) AS v FROM project_versions WHERE project_id = ?").get(row.id).v ?? 0;
+    const version = last + 1;
+    db.prepare("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(row.id, version, typeof req.body?.message === "string" ? req.body.message.slice(0, 200) : "Manual save", JSON.stringify(manifest), nowIso());
+    db.prepare("UPDATE projects SET manifest = ?, theme_direction = ?, updated_at = ? WHERE id = ?")
+      .run(JSON.stringify(manifest), manifest.theme?.direction ?? row.theme_direction, nowIso(), row.id);
+    pushActivity(req.user.id, "version.saved", "project", row.id, { version });
+    res.status(201).json(versionShape(db.prepare("SELECT * FROM project_versions WHERE project_id = ? AND version = ?").get(row.id, version)));
+  });
+
+  r.post("/:id/versions/:version/restore", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const v = db.prepare(
+      "SELECT * FROM project_versions WHERE project_id = ? AND version = ?",
+    ).get(row.id, Number(req.params.version));
+    if (!v) return res.status(404).json({ message: "Version not found.", code: "not_found" });
+    const manifest = JSON.parse(v.manifest);
+    db.prepare("UPDATE projects SET manifest = ?, theme_direction = ?, updated_at = ? WHERE id = ?")
+      .run(v.manifest, manifest.theme?.direction ?? row.theme_direction, nowIso(), row.id);
+    const last = db.prepare("SELECT MAX(version) AS v FROM project_versions WHERE project_id = ?").get(row.id).v ?? 0;
+    db.prepare("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(row.id, last + 1, `Restored version ${v.version}`, v.manifest, nowIso());
+    pushActivity(req.user.id, "version.restored", "project", row.id, { version: v.version });
+    res.json(projectShape(db.prepare("SELECT * FROM projects WHERE id = ?").get(row.id)));
+  });
+
+  return r;
+}
+
+function transition(req, res, status) {
+  const row = findOwned(req, res);
+  if (!row) return;
+  db.prepare("UPDATE projects SET status = ?, updated_at = ? WHERE id = ?").run(status, nowIso(), row.id);
+  res.json(projectShape(db.prepare("SELECT * FROM projects WHERE id = ?").get(row.id)));
+}
+
+export function planQuota(userId) {
+  const sub = db.prepare("SELECT * FROM subscriptions WHERE user_id = ?").get(userId);
+  const plan = getPlan(sub?.plan_code ?? "free");
+  return { ...plan, name: plan.name };
+}
+
+export function createSkeletonManifest() {
+  return {
+    version: 1,
+    theme: { direction: "futuristic", palette: { bg: "#08090F", surface: "#101321", text: "#F5F5FA", muted: "#A7A2BC", accent: "#8657FF", accent2: "#4B9DFF", mode: "dark" }, fonts: { display: "Space Grotesk", body: "Inter" }, radius: 16, mode: "dark", dir: "ltr" },
+    pages: [],
+    assets: [],
+  };
+}
+
+/* referenced by generations.js for quota + notifications reuse */
+export { chargeCredits, pushNotification };

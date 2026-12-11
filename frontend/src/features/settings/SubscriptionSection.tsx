@@ -50,7 +50,6 @@ function CurrentPlanCard({ subscription }: { subscription: Subscription | null }
 
 export function SubscriptionSection() {
   const subscription = useAuth((s) => s.subscription);
-  const mode = useAuth((s) => s.mode);
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -94,7 +93,6 @@ export function SubscriptionSection() {
 
       <div className="flex items-center gap-2">
         <p className="text-xs font-medium text-ink-muted">Available plans</p>
-        {mode === "demo" ? <Badge tone="warning">demo data</Badge> : null}
       </div>
 
       {error ? (

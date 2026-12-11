@@ -43,3 +43,6 @@ htmlcov/
 
 # Local sandbox artifacts (not part of the product)
 sandbox/
+
+# Local runtime data (real user database lives here)
+server/data/

@@ -17,13 +17,12 @@ interface Props {
   styleDirection: string;
   onStyleDirectionChange: (v: string) => void;
   balance: number;
-  demo: boolean;
   onRun: () => void;
 }
 
 export function BriefStep({
   prompt, onPromptChange, genMode, onGenModeChange,
-  styleDirection, onStyleDirectionChange, balance, demo, onRun,
+  styleDirection, onStyleDirectionChange, balance, onRun,
 }: Props) {
   const cost = MODE_COSTS[genMode];
   const insufficient = balance < cost;
@@ -97,7 +96,7 @@ export function BriefStep({
           </div>
           {insufficient ? (
             <p className="text-xs text-warning">
-              Not enough credits for a {cost}-credit run{demo ? " in the demo wallet" : ""} — {cost - balance} more needed.
+              Not enough credits for a {cost}-credit run — {cost - balance} more needed.
             </p>
           ) : null}
         </div>
@@ -107,7 +106,7 @@ export function BriefStep({
       </div>
       <p className="flex items-center gap-1.5 text-2xs text-ink-muted">
         <Wand2 className="size-3 shrink-0" aria-hidden />
-        The pipeline runs live against the TEKA backend; when the backend is unreachable you will see a clearly-labelled local engine run.
+        The 10-stage pipeline runs live on the TEKA backend — every run is a real AI job you can inspect.
       </p>
     </div>
   );

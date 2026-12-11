@@ -1,18 +1,17 @@
 import { create } from "zustand";
-import { api, ApiError, apiMode, decideMode, setToken, type ApiMode } from "@/lib/api";
+import { api, ApiError, setToken } from "@/lib/api";
 import type { MePayload, User } from "@/lib/types";
 
 interface AuthState {
   user: User | null;
   wallet: MePayload["wallet"] | null;
   subscription: MePayload["subscription"] | null;
-  mode: ApiMode;
+  backendDown: boolean;
   loading: boolean;
   initialized: boolean;
   init: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
-  enterDemo: () => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   setUser: (u: Partial<User>) => Promise<void>;
@@ -22,35 +21,31 @@ export const useAuth = create<AuthState>((set, get) => ({
   user: null,
   wallet: null,
   subscription: null,
-  mode: "live",
+  backendDown: false,
   loading: false,
   initialized: false,
 
   init: async () => {
-    const mode = await decideMode();
-    set({ mode });
-    if (mode === "live") {
-      try {
-        const me = await api.me();
-        set({ user: me.user, wallet: me.wallet, subscription: me.subscription, initialized: true });
+    try {
+      const me = await api.me();
+      set({ user: me.user, wallet: me.wallet, subscription: me.subscription, initialized: true, backendDown: false });
+      return;
+    } catch (e) {
+      if ((e as ApiError).status === 401 || (e as ApiError).code === "network_unreachable") {
+        // signed out, or the server answered and rejected us — both are fine states
+        set({ user: null, initialized: true, backendDown: (e as ApiError).status === 0 });
         return;
-      } catch (e) {
-        if ((e as ApiError).status === 401) {
-          set({ user: null, initialized: true });
-          return;
-        }
-        // server died between probe and call → fall through to demo check next time
       }
+      set({ user: null, initialized: true, backendDown: (e as ApiError).status === 0 });
     }
-    set({ initialized: true });
   },
 
   login: async (email, password) => {
     set({ loading: true });
     try {
-      const p = await api.login(email, password);
+      await api.login(email, password);
       const me = await api.me();
-      set({ user: me.user, wallet: me.wallet, subscription: me.subscription, mode: "live", loading: false });
+      set({ user: me.user, wallet: me.wallet, subscription: me.subscription, loading: false, backendDown: false });
     } catch (e) {
       set({ loading: false });
       throw e;
@@ -60,20 +55,13 @@ export const useAuth = create<AuthState>((set, get) => ({
   register: async (name, email, password) => {
     set({ loading: true });
     try {
-      const p = await api.register(name, email, password);
+      await api.register(name, email, password);
       const me = await api.me();
-      set({ user: me.user, wallet: me.wallet, subscription: me.subscription, mode: "live", loading: false });
+      set({ user: me.user, wallet: me.wallet, subscription: me.subscription, loading: false, backendDown: false });
     } catch (e) {
       set({ loading: false });
       throw e;
     }
-  },
-
-  /** Explicit, honest demo session (backend offline). */
-  enterDemo: async () => {
-    set({ mode: "demo" });
-    const me = await api.me();
-    set({ user: me.user, wallet: me.wallet, subscription: me.subscription, initialized: true });
   },
 
   logout: async () => {
@@ -84,7 +72,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   refresh: async () => {
-    if (apiMode() === "demo" && !get().user) return;
+    if (!get().user) return;
     try {
       const me = await api.me();
       set({ user: me.user, wallet: me.wallet, subscription: me.subscription });

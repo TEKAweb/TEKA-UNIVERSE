@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ExternalLink, RefreshCw, Sparkles, Waves } from "lucide-react";
-import { api, apiMode } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { ProjectCard, ProjectFull } from "@/lib/types";
 import type { Manifest } from "@/lib/manifest";
 import { blockMeta } from "@/lib/manifest";
@@ -94,7 +94,6 @@ export default function AssignPanel({ projectId, presetKey, params }: AssignPane
           <Waves className="size-4 text-violet-soft" />
           Assign to project
         </h2>
-        {apiMode() === "demo" ? <Badge tone="warning">demo data</Badge> : null}
       </div>
 
       {projectsError ? (

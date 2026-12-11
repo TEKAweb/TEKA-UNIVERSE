@@ -28,7 +28,7 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const highlight = params.get("view") === "projects";
-  const { user, mode } = useAuth();
+  const { user } = useAuth();
   const locale = user?.locale ?? "en";
   const {
     list, loading: projectsLoading, error: projectsError,
@@ -95,7 +95,6 @@ export default function DashboardPage() {
         <div className="relative">
           <div className="flex items-center gap-2">
             <p className="text-xs font-medium uppercase tracking-widest text-ink-muted">Workspace</p>
-            {mode === "demo" ? <Badge tone="warning">demo data</Badge> : null}
           </div>
           <h1 className="mt-2 font-display text-3xl font-bold lg:text-4xl">
             Good {greeting()}, <span className="tk-gradient-text">{firstName}</span>

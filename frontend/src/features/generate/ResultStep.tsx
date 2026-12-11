@@ -19,24 +19,22 @@ const CATEGORIES: ProjectCategory[] = ["website", "landing", "portfolio", "shop"
 
 interface Props {
   run: GenerationRun;
-  localIntent: Intent | null;
   onDiscard: () => void;
 }
 
-export function ResultStep({ run, localIntent, onDiscard }: Props) {
-  const { mode, wallet } = useAuth();
+export function ResultStep({ run, onDiscard }: Props) {
+  const { wallet } = useAuth();
   const navigate = useNavigate();
   const manifest = run.result_manifest;
 
   const intent = useMemo<Intent | null>(() => {
-    if (localIntent) return localIntent;
     if (!run.prompt) return null;
     try {
       return generateManifest({ prompt: run.prompt, styleDirection: (run.style_direction ?? null) as StyleDirection | null }).intent;
     } catch {
       return null;
     }
-  }, [localIntent, run]);
+  }, [run]);
 
   const [name, setName] = useState(intent?.brand ? `${intent.brand} Site` : "New project");
   const [category, setCategory] = useState<ProjectCategory>("website");
@@ -54,7 +52,6 @@ export function ResultStep({ run, localIntent, onDiscard }: Props) {
   }, [manifest]);
 
   const pages = run.result_pages ?? (manifest ? manifest.pages.map((p) => p.name) : []);
-  const engineDerived = Boolean(localIntent) || mode === "demo";
 
   const accept = async (thenNavigate: boolean) => {
     if (!manifest || saving) return;
@@ -63,9 +60,7 @@ export function ResultStep({ run, localIntent, onDiscard }: Props) {
     setSaving(true);
     setSaveError(null);
     try {
-      const project = run.id.startsWith("local_")
-        ? await api.createProject({ name: finalName, category, manifest })
-        : await api.acceptGeneration(run.id, finalName, category);
+      const project = await api.acceptGeneration(run.id, finalName, category);
       toast("success", thenNavigate ? "Opening in Studio" : "Project saved", project.name);
       void useAuth.getState().refresh();
       if (thenNavigate) {
@@ -100,7 +95,6 @@ export function ResultStep({ run, localIntent, onDiscard }: Props) {
       <Card className="h-fit space-y-4 p-5">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-display text-lg font-semibold">Result</h2>
-          {mode === "demo" ? <Badge tone="warning">demo data</Badge> : null}
           {run.driver ? <Badge tone="violet" className="font-mono">{run.driver}</Badge> : null}
         </div>
 
@@ -108,7 +102,6 @@ export function ResultStep({ run, localIntent, onDiscard }: Props) {
           <span className="flex items-center gap-1.5 text-ink-muted"><Coins className="size-3.5" aria-hidden /> Credits spent</span>
           <span className="font-mono">
             {formatNumber(run.credits_spent)}
-            {run.credits_spent === 0 ? <span className="text-ink-muted"> · not charged (local run)</span> : null}
           </span>
         </div>
 
@@ -128,7 +121,7 @@ export function ResultStep({ run, localIntent, onDiscard }: Props) {
           <p className="mb-1.5 text-xs font-medium text-ink-muted">
             Intent
             <span className="ms-1.5 font-normal text-2xs text-ink-muted/70">
-              {engineDerived ? "extracted by teka-local-v1" : "estimated locally from the prompt"}
+              estimated locally from your prompt
             </span>
           </p>
           <div className="flex flex-wrap gap-1.5">

@@ -11,9 +11,9 @@ import MotionLabPage from "@/features/motion-lab/MotionLabPage";
 import SettingsPage from "@/features/settings/SettingsPage";
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { user, initialized, mode } = useAuth();
+  const { user, initialized } = useAuth();
   if (!initialized) return null;
-  if (!user && mode !== "demo") return <Navigate to="/auth" replace />;
+  if (!user) return <Navigate to="/auth" replace />;
   return <>{children}</>;
 }
 

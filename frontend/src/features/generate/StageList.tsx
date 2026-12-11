@@ -1,21 +1,15 @@
 import { Check, Circle, XCircle } from "lucide-react";
-import { Badge, Spinner } from "@/components/ui/primitives";
+import { Spinner } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { stageLabel, type StageUi } from "./pipeline";
 
 interface Props {
   stages: StageUi[];
-  demoEngine: boolean;
 }
 
-export function StageList({ stages, demoEngine }: Props) {
+export function StageList({ stages }: Props) {
   return (
     <div className="space-y-1.5">
-      {demoEngine ? (
-        <div className="pb-1">
-          <Badge tone="warning">local engine — demo data</Badge>
-        </div>
-      ) : null}
       {stages.map((stage) => (
         <div
           key={stage.key}

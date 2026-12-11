@@ -4,7 +4,7 @@ import {
   ArrowLeft, Code2, Download, History, Monitor, Pencil, Play, Redo2,
   Save, Smartphone, Tablet, Undo2,
 } from "lucide-react";
-import { api, apiMode } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { ProjectVersion } from "@/lib/types";
 import { exportHtml } from "@/lib/manifestToHtml";
 import { useEditor, type DeviceKind } from "@/stores/editor";
@@ -143,7 +143,6 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, onLog, saving
             </Button>
           </span>
         )}
-        {apiMode() === "demo" ? <Badge tone="warning">demo data</Badge> : null}
         <span
           className={cn("size-2 rounded-full", dirty ? "animate-pulse bg-warning" : "bg-success")}
           title={dirty ? "Unsaved changes" : "All changes saved"}
