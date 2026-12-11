@@ -41,6 +41,6 @@ final class CreditWallet extends Model
 
     public function transactions(): HasMany
     {
-        return $this->hasMany(CreditTransaction::class)->orderByDesc('id');
+        return $this->hasMany(CreditTransaction::class, 'wallet_id')->orderByDesc('id');
     }
 }

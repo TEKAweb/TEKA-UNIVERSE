@@ -67,7 +67,7 @@ final class GenerationRun extends Model
 
     public function events(): HasMany
     {
-        return $this->hasMany(GenerationEvent::class)->orderBy('id');
+        return $this->hasMany(GenerationEvent::class, 'run_id')->orderBy('id');
     }
 
     /**

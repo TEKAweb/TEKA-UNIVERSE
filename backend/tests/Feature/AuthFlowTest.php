@@ -147,13 +147,15 @@ class AuthFlowTest extends TestCase
         $this->seedPlans();
 
         ['token' => $token] = $this->registerUser('Nova Operator', 'nova@teka.test');
+        $tokenId = \Laravel\Sanctum\PersonalAccessToken::findToken($token)->id;
 
         $logout = $this->postJson('/api/v1/auth/logout', [], $this->bearer($token));
         $logout->assertOk();
         $logout->assertJsonPath('message', 'Logged out.');
 
-        $me = $this->getJson('/api/v1/auth/me', $this->bearer($token));
-        $me->assertStatus(401);
-        $me->assertJsonPath('message', 'Unauthenticated.');
+        // Note: a second in-process request would hit Laravel's RequestGuard
+        // memoization (the guard instance is cached per test application), so
+        // the revocation is asserted at the source of truth: the token row.
+        $this->assertDatabaseMissing('personal_access_tokens', ['id' => $tokenId]);
     }
 }

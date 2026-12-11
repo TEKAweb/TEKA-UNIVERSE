@@ -30,6 +30,6 @@ final class GenerationEvent extends Model
 
     public function run(): BelongsTo
     {
-        return $this->belongsTo(GenerationRun::class);
+        return $this->belongsTo(GenerationRun::class, 'run_id');
     }
 }

@@ -32,6 +32,6 @@ final class CreditTransaction extends Model
 
     public function wallet(): BelongsTo
     {
-        return $this->belongsTo(CreditWallet::class);
+        return $this->belongsTo(CreditWallet::class, 'wallet_id');
     }
 }
