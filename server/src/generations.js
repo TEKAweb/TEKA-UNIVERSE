@@ -1,19 +1,24 @@
-/** Generation runs — credits reserved server-side, real AI pipeline, honest refunds. */
+/** Generation runs — credits reserved server-side, real AI pipeline, honest refunds.
+ *  Execution is delegated to the durable queue (queue.js): a restart can no
+ *  longer orphan a run, and every interruption refunds automatically. */
 
 import { Router } from "express";
 import rateLimit from "./ratelimit.js";
 import { authenticate } from "./auth.js";
 import {
-  db, CREDIT_COSTS, MAX_PROMPT_BYTES, chargeCredits, grantCredits, walletShape,
-  pushNotification, pushActivity,
+  db, CREDIT_COSTS, MAX_PROMPT_BYTES, MAX_IMAGE_BYTES, IMAGE_DATA_URL_RE, chargeCredits, grantCredits, walletShape,
+  pushActivity,
 } from "./db.js";
 import { newId, newToken, nowIso, slugify } from "./util.js";
 import { runShape, paginate } from "./resources.js";
 import { planQuota } from "./projects.js";
-import { Gateway, STAGE_KEYS } from "./ai/gateway.js";
+import { enqueueGeneration, stageVisionReference } from "./queue.js";
 
 const MODES = Object.keys(CREDIT_COSTS);
-const STAGE_SET = new Set(STAGE_KEYS);
+const STAGES = [
+  "intent", "requirements", "page_plan", "design_system", "components",
+  "codegen", "dependency_validation", "compile", "error_detection", "refinement",
+];
 
 export function generationRoutes() {
   const r = Router();
@@ -39,6 +44,20 @@ export function generationRoutes() {
       return res.status(422).json({ message: "Prompt is too long — 8 KB maximum.", code: "prompt_too_large" });
     }
 
+    /* screenshot-to-website: a real reference image, validated server-side */
+    let referenceImage = null;
+    if (mode === "screenshot_to_website") {
+      referenceImage = typeof body.reference_image === "string" ? body.reference_image : "";
+      if (!IMAGE_DATA_URL_RE.test(referenceImage)) {
+        return res.status(422).json({ message: "reference_image must be a base64 data URL (png, jpeg or webp).", code: "invalid_reference_image" });
+      }
+      if (Buffer.byteLength(referenceImage, "utf8") > MAX_IMAGE_BYTES) {
+        return res.status(422).json({ message: "reference_image is too large — 2 MB maximum.", code: "reference_image_too_large" });
+      }
+    } else if (body.reference_image) {
+      return res.status(422).json({ message: "reference_image is only accepted for the screenshot_to_website mode.", code: "validation_failed" });
+    }
+
     const cost = CREDIT_COSTS[mode];
     const balance = chargeCredits(req.user.id, cost, "generation_charge", { mode });
     if (balance === null) {
@@ -50,33 +69,15 @@ export function generationRoutes() {
     }
 
     const id = newId("gr");
-    const stages = STAGE_KEYS.map((key) => ({ key, status: "pending", ms: 0 }));
+    const stages = STAGES.map((key) => ({ key, status: "pending", ms: 0 }));
     db.prepare(
       `INSERT INTO generation_runs (id, user_id, mode, prompt, style_direction, language, status, driver, stages, credits_spent, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 'queued', NULL, ?, ?, ?)`,
     ).run(id, req.user.id, mode, prompt, styleDirection, language ?? "en", JSON.stringify(stages), cost, nowIso());
 
-    // run the real pipeline in-process; the client polls GET /generations/:id
-    const gateway = new Gateway(db, id, { styleDirection, language, mode, prompt });
-    void gateway.run().then((result) => {
-      if (!result.ok) {
-        grantCredits(req.user.id, cost, "generation_refund", { mode, run: id, reason: result.canceled ? "canceled" : "failed" });
-        const row = db.prepare("SELECT * FROM generation_runs WHERE id = ?").get(id);
-        pushNotification(req.user.id, result.canceled ? "generation_canceled" : "generation_failed",
-          result.canceled ? "Generation canceled" : "Generation failed",
-          result.canceled ? "The run was canceled and the credits were refunded." : `Error: ${result.error} Credits were refunded automatically.`);
-      } else {
-        const row = db.prepare("SELECT * FROM generation_runs WHERE id = ?").get(id);
-        pushNotification(req.user.id, "generation_succeeded", "Generation finished",
-          `Run for "${row.mode.replace(/_/g, " ")}" succeeded — ${JSON.parse(row.result_pages ?? "[]").length} page(s) ready to accept.`);
-        pushActivity(req.user.id, "generation.succeeded", "generation_run", id, { mode, driver: row.driver, tokens_in: row.tokens_in, tokens_out: row.tokens_out });
-      }
-    }).catch((err) => {
-      // belt & braces: the gateway itself catches, but never lose a refund
-      grantCredits(req.user.id, cost, "generation_refund", { mode, run: id, reason: "crashed" });
-      db.prepare("UPDATE generation_runs SET status = 'failed', error = ?, finished_at = ? WHERE id = ? AND status NOT IN ('succeeded','failed','canceled')")
-        .run(String(err?.message ?? err).slice(0, 500), nowIso(), id);
-    });
+    // durable queue: the worker claims + executes the run; the client polls GET /generations/:id
+    if (referenceImage) stageVisionReference(id, referenceImage);
+    enqueueGeneration();
 
     const row = db.prepare("SELECT * FROM generation_runs WHERE id = ?").get(id);
     res.status(201).json(runShape(row, { withEvents: true }));
@@ -98,8 +99,13 @@ export function generationRoutes() {
     if (!["queued", "running"].includes(row.status)) {
       return res.status(409).json({ message: `Run is already ${row.status} — cannot cancel.`, code: "not_cancelable" });
     }
+    const wasQueued = row.status === "queued";
     db.prepare("UPDATE generation_runs SET status = 'canceled', finished_at = ? WHERE id = ?").run(nowIso(), row.id);
-    // refund handled by the pipeline's completion callback when it notices the flag
+    if (wasQueued) {
+      // the worker will never claim a canceled row — refund now, exactly once
+      if (row.credits_spent > 0) grantCredits(req.user.id, row.credits_spent, "generation_refund", { mode: row.mode, run: row.id, reason: "canceled" });
+    }
+    // runs already in flight are refunded by the queue worker when the gateway sees the canceled flag
     res.json(runShape(db.prepare("SELECT * FROM generation_runs WHERE id = ?").get(row.id), { withEvents: true }));
   });
 

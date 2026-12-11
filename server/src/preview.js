@@ -1,7 +1,8 @@
 /**
  * Public preview runtime — GET /preview/:token serves the generated site as a
  * standalone document. Isolation guarantees:
- *   - strict CSP (no external scripts, no frames, no connections)
+ *   - strict CSP: scripts are outright banned (static renders carry zero <script>,
+ *     so script-src 'none' is enforced — no 'unsafe-inline' escape hatch)
  *   - sandboxed framing flags + referrer policy
  *   - token lookup only; no user context, no mutation endpoints
  */
@@ -15,7 +16,9 @@ const CSP = [
   "style-src 'unsafe-inline' https://fonts.googleapis.com",
   "font-src https://fonts.gstatic.com data:",
   "img-src data:",
-  "script-src 'unsafe-inline'",
+  "script-src 'none'",
+  "object-src 'none'",
+  "form-action 'none'",
   "connect-src 'none'",
   "frame-ancestors 'self'",
   "base-uri 'none'",

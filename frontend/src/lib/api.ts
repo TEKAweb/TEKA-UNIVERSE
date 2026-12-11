@@ -7,6 +7,7 @@
 import type {
   AppNotification, AuthPayload, CreditTransaction, GenerationRun, MePayload,
   Paginated, Plan, ProjectCard, ProjectFull, ProjectVersion, StatsPayload, User, Wallet, ApiErrorShape,
+  AiEditResult, AgentRun, CriticApplyResult, CriticReport, PublishRecord, PublishResult,
 } from "./types";
 import type { Manifest } from "./manifest";
 import { createEmptyManifest } from "./manifest";
@@ -163,13 +164,16 @@ export const api = {
   async restoreVersion(id: string, version: number): Promise<ProjectFull> {
     return request<ProjectFull>(`/projects/${id}/versions/${version}/restore`, { method: "POST" }, 12000);
   },
+  async version(id: string, version: number): Promise<ProjectVersion & { manifest: Manifest }> {
+    return request<ProjectVersion & { manifest: Manifest }>(`/projects/${id}/versions/${version}`, {}, 10000);
+  },
 
   /* generations */
   async generations(): Promise<GenerationRun[]> {
     const r = await request<Paginated<GenerationRun>>("/generations");
     return r.data;
   },
-  async createGeneration(input: { mode: string; prompt: string; style_direction?: string | null; language?: "en" | "fa" }): Promise<GenerationRun> {
+  async createGeneration(input: { mode: string; prompt: string; style_direction?: string | null; language?: "en" | "fa"; reference_image?: string }): Promise<GenerationRun> {
     return request<GenerationRun>("/generations", { method: "POST", body: JSON.stringify(input) }, 12000);
   },
   async generation(id: string): Promise<GenerationRun> {
@@ -177,6 +181,46 @@ export const api = {
   },
   async acceptGeneration(id: string, name: string, category?: string): Promise<ProjectFull> {
     return request<ProjectFull>(`/generations/${id}/accept`, { method: "POST", body: JSON.stringify({ name, category }) }, 15000);
+  },
+
+  /* AI surface — natural-language edit, design critic, agent, figma import */
+  async aiEdit(projectId: string, instruction: string, pageId?: string | null): Promise<AiEditResult> {
+    return request<AiEditResult>(`/ai/projects/${projectId}/edit`, { method: "POST", body: JSON.stringify({ instruction, page_id: pageId ?? null }) }, 45000);
+  },
+  async critic(projectId: string): Promise<CriticReport> {
+    return request<CriticReport>(`/ai/projects/${projectId}/critic`, { method: "POST" }, 20000);
+  },
+  async criticApply(projectId: string, fixCodes: string[]): Promise<CriticApplyResult> {
+    return request<CriticApplyResult>(`/ai/projects/${projectId}/critic/apply`, { method: "POST", body: JSON.stringify({ fix_codes: fixCodes }) }, 20000);
+  },
+  async agentStart(projectId: string): Promise<AgentRun> {
+    return request<AgentRun>(`/ai/projects/${projectId}/agent`, { method: "POST" }, 30000);
+  },
+  async agentLatest(projectId: string): Promise<AgentRun | null> {
+    return request<AgentRun | null>(`/ai/projects/${projectId}/agent`, {}, 10000);
+  },
+  async agentExecute(runId: string, stepIds?: string[]): Promise<AgentRun> {
+    return request<AgentRun>(`/ai/agent/${runId}/execute`, { method: "POST", body: JSON.stringify({ step_ids: stepIds ?? null }) }, 30000);
+  },
+  async agentDismiss(runId: string): Promise<AgentRun> {
+    return request<AgentRun>(`/ai/agent/${runId}/dismiss`, { method: "POST" }, 10000);
+  },
+  async importFigma(input: { url?: string; file_key?: string; token: string; name?: string }): Promise<ProjectFull> {
+    return request<ProjectFull>("/ai/import/figma", { method: "POST", body: JSON.stringify(input) }, 30000);
+  },
+
+  /* TEKA Cloud — publish, history, rollback */
+  async publish(projectId: string): Promise<PublishResult> {
+    return request<PublishResult>(`/projects/${projectId}/publish`, { method: "POST" }, 20000);
+  },
+  async publishes(projectId: string): Promise<{ data: PublishRecord[]; current: number | null }> {
+    return request<{ data: PublishRecord[]; current: number | null }>(`/projects/${projectId}/publishes`, {}, 10000);
+  },
+  async rollbackPublish(projectId: string, version: number): Promise<PublishResult> {
+    return request<PublishResult>(`/projects/${projectId}/publishes/${version}/rollback`, { method: "POST" }, 15000);
+  },
+  async unpublish(projectId: string): Promise<{ state: string }> {
+    return request<{ state: string }>(`/projects/${projectId}/publishes`, { method: "DELETE" }, 10000);
   },
 
   /* notifications */

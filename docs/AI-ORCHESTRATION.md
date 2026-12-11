@@ -1,77 +1,81 @@
 # AI Orchestration Architecture
 
-Principle: **never fabricate a successful generation.** Every run produces a verifiable artifact or an honest failure with an actionable message.
+Principle: **never fabricate a successful generation.** Every run produces a verifiable artifact or an honest failure with an actionable message and an automatic refund.
 
-## 1. Gateway
+## 1. Gateway (Node runtime — the live product)
 
-`App\Services\Ai\Gateway` is the single entry point. It is provider-independent:
-
-```
-GenerationRequest ──▶ Gateway
-                       ├─ resolve driver (config → health check → local fallback)
-                       ├─ reserve credits (server-side, atomic)
-                       ├─ run pipeline stages, appending generation_events
-                       ├─ validate result (structural + allowlist checks)
-                       └─ GenerationResult (manifest + pages + diagnostics) or GenerationError
-```
-
-Driver contract (`AiDriver`): `name()`, `isAvailable()`, `run(GenerationRequest, StageReporter): GenerationResult`.
+`server/src/ai/gateway.js` is the single entry point. Primary driver: **z-ai-web-dev-sdk GLM** (`glm-4-plus` chat, vision via `createVision`). Every LLM stage is schema-validated and retried once on violation; a surviving failure marks the run `failed` with a full automatic credit refund. Token counts are taken from real provider usage.
 
 | Driver | Activation | Behavior |
 | --- | --- | --- |
-| `LocalTemplateDriver` (`teka-local-v1`) | always | Deterministic engine: real intent parsing, page planning, design-system selection and code composition from the Design Universe registry. Zero external calls. Fully offline-capable |
-| `OpenAiCompatibleDriver` | `AI_OPENAI_KEY` (+ optional `AI_OPENAI_BASE_URL`, `AI_OPENAI_MODEL`) | Stage-wise LLM calls constrained to JSON schemas; output is still re-validated and rendered through the same manifest pipeline |
-| `AnthropicDriver` | `AI_ANTHROPIC_KEY` | Same contract, Anthropic Messages API |
+| `zai-glm` (chat + vision) | model gateway reachable | Stage-wise LLM calls constrained to JSON schemas; output is re-validated and rendered through the shared manifest pipeline. Screenshot mode attaches the reference image via `createVision` |
+| `teka-local-v1` (deterministic) | gateway unreachable **or** `TEKA_LOCAL_ONLY=1` | Same ten stages executed locally on real code — labeled honestly on the run, never dressed up as a model |
 
-Selection order: `config('teka.ai.default_driver')` → availability check → **local fallback**. The driver actually used is recorded on `generation_runs.driver` and shown in the UI ("served by teka-local-v1") — no silent substitutions.
+The driver actually used is recorded on `generation_runs.driver` and shown in the UI — no silent substitutions. The screenshot-to-website mode has **no local fallback**: a reference image cannot be read without a vision model, so the run fails honestly and refunds.
 
-## 2. Pipeline (10 stages, all real)
+## 2. Durable queue
+
+`server/src/queue.js` owns execution. Runs are inserted as `queued` (credits reserved) and claimed by a bounded worker (`TEKA_QUEUE_CONCURRENCY`, default 2). Because queue state lives in SQLite:
+
+- a crash or restart can no longer orphan a run — boot recovery closes every `running` run honestly (marked `failed`, credits refunded with an explicit ledger row `generation_refund`, user notified) and re-drives every `queued` run;
+- cancel of a queued run refunds immediately; cancel of a running run refunds when the gateway sees the canceled flag (exactly-once, guarded by the ledger);
+- `generation_runs.started_at` records the claim.
+
+## 3. Pipeline (10 stages, all real)
 
 Each stage reports `{status, ms, payload}` into `generation_events` (level info/warning/error). The wizard UI renders this feed live; nothing is simulated.
 
-| Stage | Local engine implementation |
+| Stage | Implementation |
 | --- | --- |
-| `intent` | Regex/keyword classification: mode, language (fa detection by Unicode range), audience |
-| `requirements` | Extract brand (quoted name / "for X"), industry from a 12-domain lexicon, tone, section wishlist |
-| `page_plan` | Choose pages (home + optional about/pricing/blog/contact) and ordered block list |
-| `design_system` | Style-direction detection → palette + font pair + radius from `docs/DESIGN-UNIVERSE.json` (token registry, never arbitrary colors) |
-| `components` | Compose each block with real, industry-aware copywriting templates (EN + FA corpora) |
-| `codegen` | Render pages via the same template functions used by `manifestToHtml` |
-| `dependency_validation` | Allowlist: block types, token keys; no external URLs/CDNs in generated output |
-| `compile` | Produce final HTML per page; verify balanced structure, unique ids |
-| `error_detection` | Re-parse output; any anomaly fails the run with a stage-specific message |
-| `refinement` | Spacing rhythm, contrast ratio check, RTL mirror pass for `language=fa` |
+| `intent` | LLM classification (vision-enabled for screenshot mode); the deterministic script classifier is ground truth — the model never overrides detected language |
+| `requirements` | Brand, industry (12-domain lexicon), tone, section wishlist from `OPTIONAL_BLOCKS` |
+| `page_plan` | Pages + ordered block list, constrained to `BLOCK_LIBRARY` types; JSON reply schema-validated |
+| `design_system` | Style direction + palette + font pair chosen from the token registry only (`docs/DESIGN-UNIVERSE.json` — never arbitrary colors) |
+| `components` | Full manifest with real, specific copy (EN + FA corpora); auto-repaired + re-validated |
+| `codegen` | Every page rendered via the shared renderer; byte counts recorded |
+| `dependency_validation` | No external references except the Google Fonts allowlist; no external `<script src>` |
+| `compile` | Balanced structure, complete documents |
+| `error_detection` | `validateManifest` + WCAG contrast on the real tokens |
+| `refinement` | RTL verification for Persian output; page-count guarantees |
 
-LLM drivers run the same stage list; when a stage is model-driven its payload records `driver`, token counts and a schema-validated parse. If an LLM stage fails validation twice, the gateway degrades that stage to the local engine and marks a warning event — the run still produces a valid artifact.
+Model replies tolerate fences, prose wrappers and `<think>` blocks (`server/src/util.js extractJson` scans balanced candidates and parses the first valid one).
 
-## 3. Modes & costs
+## 4. Natural-language editing (AI Builder)
 
-`prompt_to_website` (25cr) · `ai_redesign` (15cr) · `ai_refactor` (12cr) · `ai_bug_fix` (10cr) · `prompt_to_component` (8cr) · `prompt_to_section` (5cr) · `content_generation` (4cr).
+`POST /api/v1/ai/projects/:id/edit` — one sentence in, one honest diff out (cost `ai_redesign` 15 credits):
 
-- Charges are **reserved before** the run and refunded automatically on `failed`/`canceled` (ledger row per action).
-- Redesign/refactor/bug-fix modes receive the existing project manifest as context and apply **targeted edits** (block-level patch), preserving untouched user work; the result records which blocks changed.
+- with the model: the reply is constrained to an ops patch (`update_props` / `insert` / `delete` / `move` / `restyle` / `set_page_name`) over the real manifest; unknown block types or targets are skipped with a report;
+- without a model (`teka-edit-local-v1`): a deterministic command grammar (EN + FA) — add/remove known sections, restyle to registry directions/palettes/fonts, rewrite the hero headline in quotes; anything unmappable fails with the supported command list instead of inventing edits.
 
-## 4. Token usage & cost monitoring
+Both paths converge on one op applier + `validateManifest` gate + versioned save. Failed or no-op edits refund automatically.
 
-LLM drivers count `tokens_in/tokens_out` per run; `config/teka.php` holds per-model price estimates for a monthly cost report (admin endpoint scheduled Phase 8). Local driver always reports zeros.
+## 5. Design Intelligence (critic)
 
-## 5. Runtime note (updated)
+`POST /ai/projects/:id/critic` — a deterministic audit computing every finding from the real manifest: WCAG contrast math, placeholder-copy detection, broken nav links, missing/duplicate hero and footer, empty blocks, duplicate page paths, RTL/font consistency, motion overuse, render integrity. Score 0-100 with severity weights. `POST …/critic/apply` executes the chosen mechanical fixes as a versioned diff.
 
-The **live runtime** is `server/` (Node 24 + Express + SQLite): it implements the same `/api/v1`
-contract with the **z-ai-web-dev-sdk GLM driver** as the primary and only generation driver —
-every LLM stage is schema-validated, retried once on violation, and any surviving failure marks
-the run `failed` with a full automatic credit refund. Token counts are taken from real provider
-usage. Deterministic stages (codegen, dependency validation, compile, error detection,
-refinement) run as real code over the model's manifest using the shared renderer bundle.
+## 6. TEKA Agent
 
-The TypeScript engine in `frontend/src/lib/engine` remains as the registry/planner reference
-used by unit tests; the Laravel `LocalTemplateDriver` stays available for PHP self-hosters as an
-explicitly-labelled driver (`driver` is always shown in the UI). No demo data mode exists in the
-frontend anymore — if the backend is unreachable, the UI says so plainly.
+`server/src/agent.js` — a real multi-step local agent:
 
-## 6. Guardrails
+1. **audit** — the critic + render integrity of every page;
+2. **plan** — ordered fix steps with risk ratings (`safe` / `review`);
+3. **await approval** — nothing applies behind the user's back (one active run per project);
+4. **execute** — approved steps land as a new manifest version; the executed diff is recorded on the run;
+5. **report** — step timings + change list returned to the UI.
+
+## 7. Screenshot-to-website & Figma import
+
+- `screenshot_to_website` (25cr): a base64 reference image (png/jpeg/webp ≤ 2 MB, validated server-side) feeds the vision model in `intent` and `design_system`; the rest of the pipeline is unchanged. No gateway → honest failure + refund.
+- `POST /ai/import/figma`: real Figma REST integration (`api.figma.com`), token accepted per request and never stored; top-level frames map to manifest pages (largest text → hero, text clusters → features, copyright line → footer, fills → nearest registry palette). Unusable files fail with actionable errors (403 / 404 / 422 mapped honestly).
+
+## 8. Token usage & cost monitoring
+
+LLM drivers count `tokens_in/tokens_out` per run from real provider usage; the local engine reports zeros. Credit costs are server-enforced: `prompt_to_website: 25 · screenshot_to_website: 25 · ai_redesign: 15 · ai_refactor: 12 · ai_bug_fix: 10 · prompt_to_component: 8 · prompt_to_section: 5 · content_generation: 4`.
+
+## 9. Guardrails
 
 - Output allowlist: only registered block types and token keys — generated sites cannot reference arbitrary third-party scripts.
 - Structural re-validation before `succeeded` (tests enforce the invariant).
-- Rate limit on run creation; per-plan monthly generation quota.
-- Prompt size capped (8 KB) and sanitized; no prompt content is logged verbatim into activity logs (privacy), only run metadata.
+- Rate limit on run creation (shared SQLite store); per-plan monthly generation quota.
+- Prompt size capped (8 KB) and reference images capped (2 MB); no prompt content is logged verbatim into activity logs (privacy), only run metadata.
+- `TEKA_LOCAL_ONLY=1` pins every engine to the deterministic local path — a documented deployment option that stays honest about the driver.

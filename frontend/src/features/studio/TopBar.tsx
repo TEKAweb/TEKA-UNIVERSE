@@ -1,8 +1,8 @@
 import { useState, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  ArrowLeft, Bot, Code2, Download, History, Monitor, Pencil, Play, Redo2,
-  Save, Smartphone, Tablet, Undo2,
+  ArrowLeft, Bot, CloudUpload, Code2, Download, GitCompare, History, Monitor, Pencil, Play, Redo2,
+  Save, Smartphone, Sparkles, Tablet, Undo2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { ProjectVersion } from "@/lib/types";
@@ -14,6 +14,8 @@ import { Select } from "@/components/ui/Input";
 import { Badge, Skeleton, Tooltip } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/Modal";
 import { download, cn, relativeTime } from "@/lib/utils";
+import { VersionDiffModal } from "./VersionDiffModal";
+import { PublishDialog } from "./PublishDialog";
 import { errText, ZOOM_STEPS, type PushLog } from "./shared";
 
 interface TopBarProps {
@@ -22,6 +24,8 @@ interface TopBarProps {
   onToggleCode: () => void;
   copilotOpen: boolean;
   onToggleCopilot: () => void;
+  aiOpen: boolean;
+  onToggleAi: () => void;
   onLog: PushLog;
   saving: boolean;
   onSave: () => void;
@@ -33,7 +37,7 @@ const DEVICES: { kind: DeviceKind; label: string; Icon: typeof Monitor }[] = [
   { kind: "mobile", label: "Mobile", Icon: Smartphone },
 ];
 
-export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, onToggleCopilot, onLog, saving, onSave }: TopBarProps) {
+export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, onToggleCopilot, aiOpen, onToggleAi, onLog, saving, onSave }: TopBarProps) {
   const navigate = useNavigate();
   const projectId = useEditor((s) => s.projectId);
   const projectName = useEditor((s) => s.projectName);
@@ -53,6 +57,8 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
   const [versionsError, setVersionsError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState<number | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<ProjectVersion | null>(null);
+  const [diffVersion, setDiffVersion] = useState<ProjectVersion | null>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
 
   const startRename = () => { setNameDraft(projectName); setEditingName(true); };
   const commitRename = async () => {
@@ -225,6 +231,11 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
                           <span className="block truncate text-xs">{v.message ?? "Manual save"}</span>
                           <span className="block text-2xs text-ink-muted">{relativeTime(v.created_at)}</span>
                         </span>
+                        <Tooltip label="Compare with canvas">
+                          <Button variant="ghost" size="icon" className="size-7" onClick={() => setDiffVersion(v)} aria-label={`Compare version ${v.version}`}>
+                            <GitCompare className="size-3.5" />
+                          </Button>
+                        </Tooltip>
                         <Button
                           variant="outline"
                           size="sm"
@@ -243,8 +254,20 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
           ) : null}
         </div>
 
+        <Button variant="ghost" size="sm" onClick={() => setPublishOpen(true)} icon={<CloudUpload className="size-3.5" />}>
+          <span className="hidden lg:inline">Publish</span>
+        </Button>
         <Button variant="ghost" size="sm" onClick={exportPage} icon={<Download className="size-3.5" />}>
           <span className="hidden lg:inline">Export</span>
+        </Button>
+        <Button
+          variant={aiOpen ? "subtle" : "ghost"}
+          size="sm"
+          onClick={onToggleAi}
+          icon={<Sparkles className="size-3.5" />}
+          aria-pressed={aiOpen}
+        >
+          <span className="hidden lg:inline">AI</span>
         </Button>
         <Button
           variant={copilotOpen ? "subtle" : "ghost"}
@@ -278,6 +301,8 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
         confirmLabel="Restore"
         tone="primary"
       />
+      <VersionDiffModal version={diffVersion} onClose={() => setDiffVersion(null)} />
+      <PublishDialog open={publishOpen} onClose={() => setPublishOpen(false)} onLog={onLog} />
     </header>
   );
 }

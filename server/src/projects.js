@@ -170,6 +170,16 @@ export function projectRoutes() {
     res.status(201).json(versionShape(db.prepare("SELECT * FROM project_versions WHERE project_id = ? AND version = ?").get(row.id, version)));
   });
 
+  r.get("/:id/versions/:version", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const v = db.prepare(
+      "SELECT * FROM project_versions WHERE project_id = ? AND version = ?",
+    ).get(row.id, Number(req.params.version));
+    if (!v) return res.status(404).json({ message: "Version not found.", code: "not_found" });
+    res.json({ ...versionShape(v), manifest: JSON.parse(v.manifest) });
+  });
+
   r.post("/:id/versions/:version/restore", rateLimit(), (req, res) => {
     const row = findOwned(req, res);
     if (!row) return;

@@ -16,6 +16,7 @@ import Inspector from "./Inspector";
 import BottomPanel from "./BottomPanel";
 import CodeView from "./CodeView";
 import { CopilotPanel } from "./CopilotPanel";
+import { AiPanel } from "./AiPanel";
 
 type LoadStatus = "loading" | "error" | "ready";
 
@@ -39,6 +40,7 @@ export default function StudioPage() {
   const [logs, setLogs] = useState<StudioLogEntry[]>(() => [makeLog("TEKA Studio console ready")]);
   const [codeOpen, setCodeOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
 
@@ -98,6 +100,7 @@ export default function StudioPage() {
   saveRef.current = save;
   useHotkey({ key: "s", meta: true }, () => { void saveRef.current(); });
   useHotkey({ key: "i", meta: true }, () => setCopilotOpen((v) => !v));
+  useHotkey({ key: "k", meta: true }, () => setAiOpen((v) => !v));
 
   /* undo / redo — redo must be registered before undo: the undo combo also
      matches Shift variants, so a flag suppresses the duplicate firing. */
@@ -157,6 +160,8 @@ export default function StudioPage() {
         onToggleCode={() => setCodeOpen((v) => !v)}
         copilotOpen={copilotOpen}
         onToggleCopilot={() => setCopilotOpen((v) => !v)}
+        aiOpen={aiOpen}
+        onToggleAi={() => setAiOpen((v) => !v)}
         onLog={pushLog}
         saving={saving}
         onSave={() => { void saveRef.current(); }}
@@ -170,6 +175,7 @@ export default function StudioPage() {
       </div>
       <BottomPanel logs={logs} frameRef={frameRef} onLog={pushLog} />
       <CopilotPanel open={copilotOpen} onClose={() => setCopilotOpen(false)} onLog={pushLog} />
+      <AiPanel open={aiOpen} onClose={() => setAiOpen(false)} onLog={pushLog} />
     </div>
   );
 }

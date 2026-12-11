@@ -1,0 +1,235 @@
+/**
+ * TEKA UNIVERSE — AI surface routes: natural-language edit, design critic,
+ * TEKA Agent, Figma import. Every route is ownership-scoped and versioned.
+ */
+
+import { Router } from "express";
+import rateLimit from "./ratelimit.js";
+import { authenticate } from "./auth.js";
+import { db, CREDIT_COSTS, chargeCredits, grantCredits, pushActivity } from "./db.js";
+import { newId, nowIso } from "./util.js";
+import { critiqueManifest, applyCriticFixes, saveManifestVersion } from "./intelligence.js";
+import { runAiEdit } from "./ai/edit.js";
+import { startAgentRun, executeAgentRun, agentRunShape } from "./agent.js";
+import { importFromFigma } from "./figma.js";
+
+function findOwned(req, res) {
+  const row = db.prepare(
+    "SELECT * FROM projects WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+  ).get(req.params.id, req.user.id);
+  if (!row) {
+    res.status(404).json({ message: "Project not found.", code: "not_found" });
+    return null;
+  }
+  return row;
+}
+
+export function aiRoutes() {
+  const r = Router();
+  r.use(authenticate);
+
+  /* ── AI Builder: natural-language edit (structure-preserving) ── */
+  r.post("/projects/:id/edit", rateLimit("generation"), async (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const instruction = typeof req.body?.instruction === "string" ? req.body.instruction.trim() : "";
+    const pageId = typeof req.body?.page_id === "string" ? req.body.page_id : null;
+    if (instruction.length < 3) {
+      return res.status(422).json({ message: "Describe the change in a few words.", code: "validation_failed" });
+    }
+    if (Buffer.byteLength(instruction, "utf8") > 4096) {
+      return res.status(422).json({ message: "Instruction is too long — 4 KB maximum.", code: "validation_failed" });
+    }
+    const manifest = JSON.parse(row.manifest);
+    if (!manifest.pages?.length) {
+      return res.status(422).json({ message: "The project has no pages to edit yet.", code: "empty_project" });
+    }
+
+    const cost = CREDIT_COSTS.ai_redesign;
+    const balance = chargeCredits(req.user.id, cost, "ai_edit_charge", { project: row.id });
+    if (balance === null) {
+      return res.status(402).json({
+        message: `Not enough credits: an AI edit costs ${cost}.`,
+        code: "insufficient_credits",
+      });
+    }
+
+    try {
+      const result = await runAiEdit({ manifest: JSON.parse(JSON.stringify(manifest)), instruction, pageId });
+      if (!result.ok) {
+        grantCredits(req.user.id, cost, "ai_edit_refund", { project: row.id, reason: "no_change" });
+        return res.status(422).json({ message: result.error, code: "edit_not_applicable", driver: result.driver });
+      }
+      const errs = (await import("../dist/shared.mjs")).validateManifest(result.manifest);
+      if (errs.length) {
+        grantCredits(req.user.id, cost, "ai_edit_refund", { project: row.id, reason: "invalid_result" });
+        return res.status(500).json({ message: "The edit failed validation and was rolled back — credits refunded.", code: "edit_invalid" });
+      }
+      const version = saveManifestVersion(row, result.manifest, `AI edit: ${instruction.slice(0, 60)}`, req.user.id);
+      pushActivity(req.user.id, "ai.edit", "project", row.id, { version, driver: result.driver, applied: result.applied });
+      res.json({
+        manifest: result.manifest,
+        version,
+        driver: result.driver,
+        applied: result.applied,
+        skipped: result.skipped,
+        credits_spent: cost,
+      });
+    } catch (err) {
+      grantCredits(req.user.id, cost, "ai_edit_refund", { project: row.id, reason: "failed" });
+      res.status(500).json({ message: `The edit engine failed: ${String(err?.message ?? err).slice(0, 160)}`, code: "edit_failed" });
+    }
+  });
+
+  /* ── Design Intelligence: critic ── */
+  r.post("/projects/:id/critic", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const manifest = JSON.parse(row.manifest);
+    if (!manifest.pages?.length) {
+      return res.status(422).json({ message: "The project has no pages to audit yet.", code: "empty_project" });
+    }
+    res.json(critiqueManifest(manifest));
+  });
+
+  r.post("/projects/:id/critic/apply", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const codes = Array.isArray(req.body?.fix_codes) ? req.body.fix_codes.filter((c) => typeof c === "string").slice(0, 8) : [];
+    if (!codes.length) {
+      return res.status(422).json({ message: "Pick at least one fix to apply.", code: "validation_failed" });
+    }
+    const manifest = JSON.parse(row.manifest);
+    const critic = critiqueManifest(manifest);
+    const { manifest: next, applied, changes } = applyCriticFixes(manifest, codes, critic.findings);
+    if (!applied.length) {
+      return res.status(422).json({ message: "None of the chosen fixes were applicable.", code: "no_changes" });
+    }
+    const version = saveManifestVersion(row, next, `Design Intelligence: ${changes.slice(0, 2).join(", ")}`, req.user.id);
+    pushActivity(req.user.id, "ai.critic_applied", "project", row.id, { version, applied });
+    res.json({ manifest: next, applied, changes, version, critique: critiqueManifest(next) });
+  });
+
+  /* ── TEKA Agent ── */
+  r.post("/projects/:id/agent", rateLimit("generation"), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const manifest = JSON.parse(row.manifest);
+    if (!manifest.pages?.length) {
+      return res.status(422).json({ message: "The agent needs a project with pages to analyze.", code: "empty_project" });
+    }
+    const active = db.prepare(
+      "SELECT id FROM agent_runs WHERE project_id = ? AND status = 'awaiting_approval' ORDER BY created_at DESC LIMIT 1",
+    ).get(row.id);
+    if (active) {
+      const existing = db.prepare("SELECT * FROM agent_runs WHERE id = ?").get(active.id);
+      return res.status(409).json({ message: "An agent run is already awaiting your approval.", code: "agent_active", run: agentRunShape(existing) });
+    }
+    res.status(201).json(startAgentRun(row, req.user.id));
+  });
+
+  r.get("/projects/:id/agent", rateLimit(), (req, res) => {
+    const row = findOwned(req, res);
+    if (!row) return;
+    const latest = db.prepare(
+      "SELECT * FROM agent_runs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1",
+    ).get(row.id);
+    res.json(latest ? agentRunShape(latest) : null);
+  });
+
+  r.get("/agent/:runId", rateLimit(), (req, res) => {
+    const run = db.prepare(
+      "SELECT * FROM agent_runs WHERE id = ? AND user_id = ?",
+    ).get(req.params.runId, req.user.id);
+    if (!run) return res.status(404).json({ message: "Agent run not found.", code: "not_found" });
+    res.json(agentRunShape(run));
+  });
+
+  r.post("/agent/:runId/execute", rateLimit(), (req, res) => {
+    const run = db.prepare(
+      "SELECT * FROM agent_runs WHERE id = ? AND user_id = ?",
+    ).get(req.params.runId, req.user.id);
+    if (!run) return res.status(404).json({ message: "Agent run not found.", code: "not_found" });
+    const project = db.prepare("SELECT * FROM projects WHERE id = ?").get(run.project_id);
+    const approved = Array.isArray(req.body?.step_ids) ? req.body.step_ids : null;
+    const result = executeAgentRun(run, project, req.user.id, approved);
+    if (!result.ok) return res.status(409).json({ message: result.error, code: "not_executable" });
+    const fresh = db.prepare("SELECT * FROM agent_runs WHERE id = ?").get(run.id);
+    res.json(agentRunShape(fresh));
+  });
+
+  r.post("/agent/:runId/dismiss", rateLimit(), (req, res) => {
+    const run = db.prepare(
+      "SELECT * FROM agent_runs WHERE id = ? AND user_id = ?",
+    ).get(req.params.runId, req.user.id);
+    if (!run) return res.status(404).json({ message: "Agent run not found.", code: "not_found" });
+    if (run.status !== "awaiting_approval") {
+      return res.status(409).json({ message: `Run is already ${run.status}.`, code: "not_dismissible" });
+    }
+    db.prepare("UPDATE agent_runs SET status = 'dismissed', finished_at = ? WHERE id = ?").run(nowIso(), run.id);
+    res.json(agentRunShape(db.prepare("SELECT * FROM agent_runs WHERE id = ?").get(run.id)));
+  });
+
+  /* ── Figma import (real REST integration; token per request or env) ── */
+  r.post("/import/figma", rateLimit("generation"), async (req, res) => {
+    const url = typeof req.body?.url === "string" ? req.body.url : "";
+    const fileKey = typeof req.body?.file_key === "string" && req.body.file_key
+      ? req.body.file_key
+      : (url.match(/figma\.com\/(?:file|design)\/([A-Za-z0-9]+)/) ?? [])[1] ?? null;
+    if (!fileKey) {
+      return res.status(422).json({ message: "Provide a Figma file URL or file_key.", code: "validation_failed" });
+    }
+    const token = typeof req.body?.token === "string" && req.body.token ? req.body.token : process.env.FIGMA_TOKEN ?? null;
+    if (!token) {
+      return res.status(422).json({
+        message: "A Figma personal access token is required — pass it per request; it is used once and never stored.",
+        code: "figma_token_required",
+      });
+    }
+
+    try {
+      const { manifest, source } = await importFromFigma({ fileKey, token });
+      const { validateManifest } = await import("../dist/shared.mjs");
+      const errs = validateManifest(manifest);
+      if (errs.length) {
+        return res.status(422).json({ message: `The imported design could not be mapped onto TEKA blocks: ${errs[0]}`, code: "figma_unusable" });
+      }
+
+      const { planQuota } = await import("./projects.js");
+      const quota = planQuota(req.user.id);
+      const count = db.prepare("SELECT COUNT(*) AS c FROM projects WHERE user_id = ? AND deleted_at IS NULL").get(req.user.id).c;
+      if (count >= quota.max_projects) {
+        return res.status(422).json({ message: `Your ${quota.name} plan allows ${quota.max_projects} projects.`, code: "quota_exceeded" });
+      }
+
+      const name = typeof req.body?.name === "string" && req.body.name.trim() ? req.body.name.trim().slice(0, 120) : source.name.slice(0, 120) || "Figma import";
+      const id = newId("pr");
+      const now = nowIso();
+      const { newToken, slugify } = await import("./util.js");
+      db.prepare(
+        `INSERT INTO projects (id, user_id, name, slug, description, category, status, tech_stack, theme_direction, manifest, preview_token, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'website', 'draft', ?, ?, ?, ?, ?, ?)`,
+      ).run(id, req.user.id, name, slugify(name), `Imported from Figma file ${fileKey}`,
+        JSON.stringify({ framework: "teka-static", css: "custom", source: "figma", file: fileKey }),
+        manifest.theme?.direction ?? null, JSON.stringify(manifest), newToken(), now, now);
+      db.prepare("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, 1, ?, ?, ?)")
+        .run(id, "Imported from Figma", JSON.stringify(manifest), now);
+      pushActivity(req.user.id, "project.imported_figma", "project", id, { file: fileKey, frames: manifest.pages.length });
+      const project = db.prepare("SELECT * FROM projects WHERE id = ?").get(id);
+      res.status(201).json({
+        id: project.id, name: project.name, slug: project.slug,
+        category: project.category, status: project.status,
+        preview_url: `/preview/${project.preview_token}`,
+        page_count: manifest.pages.length, manifest, created_at: now,
+      });
+    } catch (err) {
+      const status = err?.figmaStatus ?? 502;
+      res.status(status).json({
+        message: `Figma import failed: ${String(err?.message ?? err).slice(0, 200)}`,
+        code: err?.figmaStatus === 403 ? "figma_forbidden" : "figma_failed",
+      });
+    }
+  });
+
+  return r;
+}

@@ -100,6 +100,7 @@ export type GenerationMode =
   | "prompt_to_component"
   | "prompt_to_section"
   | "prompt_to_layout"
+  | "screenshot_to_website"
   | "ai_redesign"
   | "ai_refactor"
   | "ai_bug_fix"
@@ -143,6 +144,85 @@ export interface AppNotification {
   data: Record<string, unknown> | null;
   read_at: string | null;
   created_at: string;
+}
+
+/* ── Design Intelligence ── */
+export interface CriticFinding {
+  code: string;
+  severity: "critical" | "warning" | "info";
+  message: string;
+  pageId?: string;
+  blockId?: string;
+  fix?: string;
+  ratio?: number;
+}
+
+export interface CriticFix {
+  code: string;
+  label: string;
+}
+
+export interface CriticReport {
+  score: number;
+  findings: CriticFinding[];
+  fixes: CriticFix[];
+  compile_ok: boolean;
+  audited_at: string;
+}
+
+export interface AiEditResult {
+  manifest: import("./manifest").Manifest;
+  version: number;
+  driver: string;
+  applied: string[];
+  skipped: string[];
+  credits_spent: number;
+}
+
+export interface CriticApplyResult {
+  manifest: import("./manifest").Manifest;
+  applied: string[];
+  changes: string[];
+  version: number;
+  critique: CriticReport;
+}
+
+/* ── TEKA Agent ── */
+export interface AgentPlanStep {
+  id: string;
+  code: string;
+  risk: "safe" | "review";
+  label: string;
+  affects: number;
+}
+
+export interface AgentRun {
+  id: string;
+  project_id: string;
+  status: "awaiting_approval" | "completed" | "dismissed";
+  findings: CriticFinding[];
+  plan: AgentPlanStep[];
+  steps: { key: string; ms: number; detail: string }[];
+  executed: { applied: string[]; changes: string[]; version?: number; note?: string } | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+/* ── TEKA Cloud ── */
+export interface PublishRecord {
+  id: string;
+  version: number;
+  token: string;
+  active: boolean;
+  publish_url: string;
+  published_at: string;
+}
+
+export interface PublishResult {
+  publish_url: string;
+  version: number;
+  published_at: string;
+  state: string;
 }
 
 export interface Paginated<T> {

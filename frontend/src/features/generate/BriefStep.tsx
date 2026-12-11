@@ -1,4 +1,5 @@
-import { Coins, Globe, Lightbulb, Sparkles, Wand2 } from "lucide-react";
+import { Coins, Globe, ImagePlus, Lightbulb, Sparkles, Wand2, X } from "lucide-react";
+import { useRef, useState } from "react";
 import type { GenerationMode } from "@/lib/types";
 import { STYLE_DIRECTIONS } from "@/lib/engine/registry";
 import { Button } from "@/components/ui/Button";
@@ -8,6 +9,8 @@ import { formatNumber } from "@/lib/utils";
 import { EXAMPLE_PROMPTS, MODE_COSTS, MODE_OPTIONS } from "./pipeline";
 
 const MAX_CHARS = 4000;
+const MAX_IMAGE_BYTES = 2_000_000;
+const ACCEPTED = ["image/png", "image/jpeg", "image/webp"];
 
 interface Props {
   prompt: string;
@@ -17,7 +20,7 @@ interface Props {
   styleDirection: string;
   onStyleDirectionChange: (v: string) => void;
   balance: number;
-  onRun: () => void;
+  onRun: (referenceImage: string | null) => void;
 }
 
 export function BriefStep({
@@ -26,7 +29,28 @@ export function BriefStep({
 }: Props) {
   const cost = MODE_COSTS[genMode];
   const insufficient = balance < cost;
-  const canRun = prompt.trim().length > 0 && !insufficient;
+  const isVision = genMode === "screenshot_to_website";
+  const [referenceImage, setReferenceImage] = useState<string | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const canRun = prompt.trim().length > 0 && !insufficient && (!isVision || Boolean(referenceImage));
+
+  const pickImage = (file: File | undefined) => {
+    setImageError(null);
+    if (!file) return;
+    if (!ACCEPTED.includes(file.type)) {
+      setImageError("Only PNG, JPEG or WebP images are accepted.");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setImageError(`The image is ${Math.round(file.size / 1024)} KB — 2 MB maximum.`);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setReferenceImage(typeof reader.result === "string" ? reader.result : null);
+    reader.onerror = () => setImageError("The file could not be read.");
+    reader.readAsDataURL(file);
+  };
 
   return (
     <div className="space-y-5">
@@ -46,6 +70,45 @@ export function BriefStep({
           <Globe className="size-3 shrink-0" aria-hidden />
           Persian prompts automatically get RTL + Vazirmatn typography.
         </p>
+
+        {isVision ? (
+          <div className="mt-4 rounded-xl border border-dashed border-violet/40 bg-violet/5 p-4">
+            <Label hint="png · jpeg · webp · ≤ 2 MB">Reference screenshot</Label>
+            {referenceImage ? (
+              <div className="mt-2 flex items-center gap-3">
+                <img src={referenceImage} alt="Reference to imitate" className="h-24 w-40 rounded-lg border border-line object-cover" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs">Image attached — the vision model reads its layout, palette and industry cues.</p>
+                  <button
+                    type="button"
+                    className="mt-1.5 inline-flex items-center gap-1 text-2xs text-danger hover:underline"
+                    onClick={() => { setReferenceImage(null); if (fileRef.current) fileRef.current.value = ""; }}
+                  >
+                    <X className="size-3" /> Remove image
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="mt-2 flex w-full flex-col items-center gap-1.5 rounded-lg px-4 py-6 text-2xs text-ink-muted transition-colors hover:border-violet/60 hover:text-ink"
+              >
+                <ImagePlus className="size-5 text-violet-soft" aria-hidden />
+                Drop a screenshot of a site you like — the pipeline imitates its structure and mood.
+              </button>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="sr-only"
+              aria-label="Reference screenshot"
+              onChange={(e) => pickImage(e.target.files?.[0])}
+            />
+            {imageError ? <p className="mt-2 text-2xs text-danger">{imageError}</p> : null}
+          </div>
+        ) : null}
 
         <div className="mt-4">
           <Label hint="click to fill">Examples</Label>
@@ -100,7 +163,7 @@ export function BriefStep({
             </p>
           ) : null}
         </div>
-        <Button size="lg" icon={<Sparkles className="size-4" />} disabled={!canRun} onClick={onRun}>
+        <Button size="lg" icon={<Sparkles className="size-4" />} disabled={!canRun} onClick={() => onRun(referenceImage)}>
           Run generation
         </Button>
       </div>

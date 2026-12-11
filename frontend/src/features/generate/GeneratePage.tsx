@@ -85,11 +85,12 @@ export default function GeneratePage() {
     }
   };
 
-  const startRun = async (text: string) => {
+  const startRun = async (text: string, referenceImage: string | null) => {
     const input = {
       mode: genMode,
       prompt: text,
       style_direction: styleDir === "auto" ? null : styleDir,
+      ...(genMode === "screenshot_to_website" && referenceImage ? { reference_image: referenceImage } : {}),
     };
     try {
       const r = await api.createGeneration(input);
@@ -121,15 +122,16 @@ export default function GeneratePage() {
     }
   };
 
-  const handleRun = () => {
+  const handleRun = (referenceImage: string | null) => {
     const text = prompt.trim();
     if (!text || balance < cost) return;
+    if (genMode === "screenshot_to_website" && !referenceImage) return;
     cancelledRef.current = false;
     setPanel(null);
     setRun(null);
     setStages(initialStages());
     setStep("pipeline");
-    void startRun(text);
+    void startRun(text, referenceImage);
   };
 
   const stepIndex = STEP_LABELS.indexOf(step);

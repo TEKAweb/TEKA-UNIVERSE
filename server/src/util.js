@@ -57,35 +57,54 @@ export function contrastRatio(a, b) {
   }
 }
 
-/** Extracts the first JSON object/array from a model reply (tolerates fences/prose). */
+/** Extracts the first JSON object/array from a model reply (tolerates fences,
+ *  prose wrappers and <think> blocks). Scans every balanced candidate and
+ *  returns the first one that actually parses — the longest wins ties, since
+ *  truncated fragments rarely parse at all. */
 export function extractJson(content) {
-  let text = content.trim();
+  let text = String(content).trim();
+  // some replies carry reasoning blocks even with thinking disabled — never parse them
+  text = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence) text = fence[1].trim();
-  const start = text.search(/[[{]/);
-  if (start === -1) throw new Error("no JSON found in model reply");
-  const opener = text[start];
-  const closer = opener === "{" ? "}" : "]";
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === "\\") escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === opener) depth++;
-    else if (ch === closer) {
-      depth--;
-      if (depth === 0) {
-        const slice = text.slice(start, i + 1);
-        return JSON.parse(slice);
+
+  const candidates = [];
+  for (let start = 0; start < text.length; start++) {
+    const opener = text[start];
+    if (opener !== "{" && opener !== "[") continue;
+    const closer = opener === "{" ? "}" : "]";
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === opener) depth++;
+      else if (ch === closer) {
+        depth--;
+        if (depth === 0) {
+          candidates.push(text.slice(start, i + 1));
+          start = i; // resume scanning after this candidate
+          break;
+        }
       }
     }
+    if (candidates.length >= 8) break; // enough candidates — stop scanning
   }
-  throw new Error("unbalanced JSON in model reply");
+
+  // try in order, longest first: prose-prefixed replies often bracket the real payload
+  const ordered = [...candidates].sort((a, b) => b.length - a.length);
+  for (const candidate of ordered) {
+    try {
+      return JSON.parse(candidate);
+    } catch { /* next candidate */ }
+  }
+  if (candidates.length) throw new Error("unbalanced/unparsable JSON in model reply");
+  throw new Error("no JSON found in model reply");
 }

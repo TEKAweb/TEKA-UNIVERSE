@@ -2,7 +2,7 @@
     "name": "teka/universe-backend",
     "type": "project",
     "description": "TEKA UNIVERSE — Laravel 12 REST backend (auth, projects, credits, AI orchestration).",
-    "license": "proprietary",
+    "license": "MIT",
     "require": {
         "php": "^8.2",
         "laravel/framework": "^12.0",

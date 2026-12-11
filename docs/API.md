@@ -1,15 +1,15 @@
 # REST API Contract (v1)
 
-Base URL: `{APP_URL}/api/v1` · Auth: `Authorization: Bearer <token>` (Sanctum personal access tokens) · All responses JSON, snake_case. Errors: `{ "message": string, "errors"?: {field: [..]}, "code": string }`.
+Base URL: `/api/v1` (same-origin in production; proxied in dev) · Auth: `Authorization: Bearer <token>` · All responses JSON, snake_case. Errors: `{ "message": string, "errors"?: {field: [..]}, "code": string }`.
 
-Rate limiting: `throttle:api` (60/min general), auth endpoints 10/min, generation creation 10/min. Plan-aware throttling scheduled Phase 8+.
+Runtime: **Node 24 (`server/`)** serves this contract live (the Laravel `backend/` mirrors it for PHP stacks). Rate limiting (shared SQLite store): general 240/min, auth 15/min, generation 10/min — headers `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After` on 429.
 
 ## Auth
 | Method | Path | Body | Success | Notes |
 | --- | --- | --- | --- | --- |
 | POST | `/auth/register` | `name, email, password, password_confirmation` | 201 `{user, token}` | grants signup bonus credits, creates wallet+subscription(free) |
 | POST | `/auth/login` | `email, password` | 200 `{user, token}` | |
-| POST | `/auth/logout` | — | 200 | revokes current token |
+| POST | `/auth/logout` | — | 200 | revokes current token (hash deleted) |
 | GET | `/auth/me` | — | 200 `{user, wallet, subscription, plan}` | 401 when token invalid |
 
 ## Profile & stats
@@ -20,7 +20,7 @@ Rate limiting: `throttle:api` (60/min general), auth endpoints 10/min, generatio
 ## Plans & subscription
 | GET | `/plans` | → `{plans[]}` | public |
 | GET | `/me/subscription` | → `{subscription, plan}` | |
-| POST | `/me/subscription` | `{plan_code}` | **501** `{code:"payments_pending_integration", message}` until a provider ships — explicit, never faked |
+| POST | `/me/subscription` | `{plan_code}` | **501** `{code:"payments_pending_integration"}` until a provider ships — explicit, never faked |
 
 ## Credits
 | GET | `/credits` | → `{balance, monthly_allowance, resets_at}` | |
@@ -31,27 +31,55 @@ Rate limiting: `throttle:api` (60/min general), auth endpoints 10/min, generatio
 | --- | --- | --- |
 | GET | `/projects?search=&category=&status=&sort=updated_desc` | paginated `{data[], meta}` |
 | POST | `/projects` | `name, description?, category?, manifest?` — enforces plan `max_projects` (422 `code:"quota_exceeded"`) |
-| GET | `/projects/{id}` | 403 when not owner (ProjectPolicy) |
+| GET | `/projects/{id}` | 404 when not owner |
 | PATCH | `/projects/{id}` | partial: `name, description, category, status, manifest` |
 | DELETE | `/projects/{id}` | soft delete |
 | POST | `/projects/{id}/duplicate` | new project `name (copy)` — counts against quota |
 | POST | `/projects/{id}/archive` · `/unarchive` | status transitions |
 | GET | `/projects/{id}/versions` | `{data[]}` descending |
+| GET | `/projects/{id}/versions/{version}` | `{version, manifest}` — used by the diff view |
 | POST | `/projects/{id}/versions` | `{manifest, message?}` → snapshot `{version}` |
 | POST | `/projects/{id}/versions/{version}/restore` | copies manifest into project, records restore as new version |
 
-## Generations
+## Generations (durable queue)
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/generations` | user's runs, newest first |
-| POST | `/generations` | `{mode, prompt, style_direction?, language?}` → **402** when credits insufficient; else 201 `{run}` (status `queued`, credits reserved) |
-| GET | `/generations/{id}` | `{run}` incl. `stages`, `events[]` (streaming-friendly), `result_manifest` when `succeeded` |
-| POST | `/generations/{id}/cancel` | only while `queued/running` |
+| POST | `/generations` | `{mode, prompt, style_direction?, language?, reference_image?}` → **402** when credits insufficient; else 201 `{run}` (status `queued`, credits reserved). The worker claims and executes; a restart closes orphaned runs and refunds automatically |
+| GET | `/generations/{id}` | `{run}` incl. `stages`, `events[]`, `result_manifest` when `succeeded` |
+| POST | `/generations/{id}/cancel` | only while `queued/running`; queued cancel refunds immediately |
 | POST | `/generations/{id}/accept` | `{name, category?}` → creates project from result manifest (quota enforced) |
-| GET | `/preview/{token}` | **public signed URL** → generated static HTML, served with strict CSP (see ARCHITECTURE §6) |
 
-### Credit costs (`config/teka.php`, server-enforced)
-`prompt_to_website: 25 · ai_redesign: 15 · ai_refactor: 12 · ai_bug_fix: 10 · prompt_to_component: 8 · prompt_to_section: 5 · content_generation: 4`
+### Credit costs (server-enforced)
+`prompt_to_website: 25 · screenshot_to_website: 25 · ai_redesign: 15 · ai_refactor: 12 · ai_bug_fix: 10 · prompt_to_component: 8 · prompt_to_section: 5 · content_generation: 4`
+
+`screenshot_to_website` additionally requires `reference_image`: a base64 `data:image/(png|jpeg|webp);base64,…` ≤ 2 MB. Without a reachable vision provider the run fails honestly and refunds.
+
+## AI surface
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/ai/projects/{id}/edit` | `{instruction, page_id?}` → natural-language edit; structure-preserving ops applied server-side, validated, saved as a version → `{manifest, version, driver, applied[], skipped[], credits_spent}`. Not mappable → 422 (refunded). Cost 15cr |
+| POST | `/ai/projects/{id}/critic` | → `{score, findings[], fixes[], compile_ok}` — deterministic audit |
+| POST | `/ai/projects/{id}/critic/apply` | `{fix_codes[]}` → applied fixes as a version → `{manifest, applied[], changes[], version, critique}` |
+| POST | `/ai/projects/{id}/agent` | → 201 `{run}` (`awaiting_approval`, plan with risk ratings); 409 when one is already active |
+| GET | `/ai/projects/{id}/agent` | → latest agent run or `null` |
+| GET | `/ai/agent/{runId}` | → `{run}` |
+| POST | `/ai/agent/{runId}/execute` | `{step_ids?}` (defaults to `safe` steps) → applies approved plan as a version; exactly-once |
+| POST | `/ai/agent/{runId}/dismiss` | → status `dismissed` |
+| POST | `/ai/import/figma` | `{url \| file_key, token, name?}` → real Figma REST import → 201 project; token never stored; upstream errors mapped honestly (403/404/422/502) |
+
+## TEKA Cloud
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/projects/{id}/publish` | snapshots the current manifest as a version, activates a public URL → 201 `{publish_url, version, state:"live"}` |
+| GET | `/projects/{id}/publishes` | → `{data[] (version, token, active, publish_url), current}` |
+| POST | `/projects/{id}/publishes/{version}/rollback` | repoints the live URL at an older published version |
+| DELETE | `/projects/{id}/publishes` | unpublish — the public URL stops resolving (404) |
+| POST | `/projects/{id}/domains` | **501** `{code:"domains_pending_integration"}` — honest gate until DNS verification ships |
+| GET | `/p/{token}` | **public** — published site HTML with `script-src 'none'` CSP |
+
+## Public preview
+| GET | `/preview/{token}` | **public signed URL** → generated static HTML, served with strict CSP (`script-src 'none'` — see ARCHITECTURE §6) |
 
 ## Notifications
 | GET | `/notifications` | `{data[]}` |
@@ -60,7 +88,6 @@ Rate limiting: `throttle:api` (60/min general), auth endpoints 10/min, generatio
 
 ## Conventions
 
-- Every write endpoint validates via FormRequest; every project-scoped endpoint passes through `ProjectPolicy` (ownership) — cross-user access is 403/404, tested.
-- All list endpoints paginate (`page`, `per_page` ≤ 50) and support `sort` whitelists.
-- Mutating requests require `Accept: application/json`; CORS allows only the configured frontend origin(s) (`config/cors.php`).
-- Successful generation flows: `queued → running → succeeded` (stages/events available at every poll) or `failed` with actionable `error`. The API never reports `succeeded` without a `result_manifest` — tests enforce this invariant.
+- Every write endpoint validates server-side; every project-scoped query is ownership-scoped — cross-user access is 404, tested.
+- All list endpoints paginate (`page`, `per_page` ≤ 50).
+- Successful generation flows: `queued → running → succeeded` (stages/events available at every poll) or `failed` with actionable `error` + automatic refund. The API never reports `succeeded` without a `result_manifest` — tests enforce this invariant.

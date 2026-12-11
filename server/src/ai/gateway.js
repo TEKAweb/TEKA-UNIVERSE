@@ -41,13 +41,15 @@ const SYSTEM = "You are the TEKA UNIVERSE generation engine — an expert web ar
 /* ─────────────────────────── run bookkeeping ─────────────────────────── */
 
 class Gateway {
-  constructor(db, runId, { styleDirection, language, mode, prompt }) {
+  constructor(db, runId, { styleDirection, language, mode, prompt, referenceImage = null }) {
     this.db = db;
     this.runId = runId;
     this.styleDirection = styleDirection;
     this.language = language;
     this.mode = mode;
     this.prompt = prompt;
+    this.referenceImage = referenceImage;
+    this.requiresVision = mode === "screenshot_to_website" && Boolean(referenceImage);
     this.tokensIn = 0;
     this.tokensOut = 0;
     this.modelName = null;
@@ -75,7 +77,7 @@ class Gateway {
     ).run(this.runId, stage, message, level, payload ? JSON.stringify(payload) : null, nowIso());
   }
 
-  async llmJson(stage, userPrompt, validate, { maxAttempts = 2 } = {}) {
+  async llmJson(stage, userPrompt, validate, { maxAttempts = 2, vision = false } = {}) {
     if (!this.zai) {
       try {
         this.zai = await ZAI.create();
@@ -90,13 +92,24 @@ class Gateway {
       if (this.isCanceled()) throw new Error("canceled");
       const t0 = Date.now();
       try {
-        const completion = await this.zai.chat.completions.create({
-          messages: [
-            { role: "assistant", content: SYSTEM },
-            { role: "user", content: userPrompt },
-          ],
-          thinking: { type: "disabled" },
-        });
+        const messages = vision && this.referenceImage
+          ? [{
+              role: "user",
+              content: [
+                { type: "text", text: userPrompt },
+                { type: "image_url", image_url: { url: this.referenceImage } },
+              ],
+            }]
+          : [
+              { role: "assistant", content: SYSTEM },
+              { role: "user", content: userPrompt },
+            ];
+        const completion = vision
+          ? await this.zai.chat.completions.createVision({ messages, thinking: { type: "disabled" } })
+          : await this.zai.chat.completions.create({
+              messages,
+              thinking: { type: "disabled" },
+            });
         const content = completion.choices?.[0]?.message?.content ?? "";
         if (!content.trim()) throw new Error("empty model reply");
         this.modelName = completion.model ?? this.modelName;
@@ -122,14 +135,18 @@ class Gateway {
   /* ─────────────────────────── stage: intent ─────────────────────────── */
   async stageIntent() {
     const script = detectScript(this.prompt);
+    const visionNote = this.requiresVision
+      ? "\nA reference screenshot is attached — derive the industry, tone and audience from what the image actually shows (layout kind, palette, industry cues) and keep the classification faithful to it."
+      : "";
     const out = await this.llmJson("intent",
-      `Classify this website brief. Reply with JSON: {"language":"en|fa","industry":"saas|restaurant|portfolio|agency|shop|education|medical|realestate|fitness|music|news|personal","brand":string|null,"audience":string,"tone":string}\nBrief: ${JSON.stringify(this.prompt)}`,
+      `Classify this website brief. Reply with JSON: {"language":"en|fa","industry":"saas|restaurant|portfolio|agency|shop|education|medical|realestate|fitness|music|news|personal","brand":string|null,"audience":string,"tone":string}${visionNote}\nBrief: ${JSON.stringify(this.prompt)}`,
       (v) => {
         if (!v || typeof v !== "object") return "not an object";
         if (v.language !== "en" && v.language !== "fa") return "language must be en|fa";
         if (typeof v.industry !== "string") return "industry missing";
         return null;
-      });
+      },
+      { vision: this.requiresVision });
     // script detection is deterministic ground truth — the model never overrides it
     if (out.language !== script) {
       this.event("intent", `model said "${out.language}" but the script classifier detected "${script}" — using script evidence`, "warning");
@@ -224,6 +241,20 @@ class Gateway {
   async run() {
     const t0 = Date.now();
     try {
+      /* TEKA_LOCAL_ONLY=1 pins the run to the deterministic local engine —
+         a documented deployment option, labeled honestly on the run. */
+      if (process.env.TEKA_LOCAL_ONLY === "1") {
+        const local = await runLocalPipeline({
+          db: this.db, runId: this.runId, prompt: this.prompt,
+          styleDirection: this.styleDirection, language: this.language, mode: this.mode,
+          isCanceled: () => this.isCanceled(),
+          markStage: (key, status, ms) => this.markStage(key, status, ms),
+          event: (stage, message, level, payload) => this.event(stage, message, level, payload),
+        });
+        if (local.ok) return { ok: true, driver: "teka-local-v1" };
+        throw new Error(local.error ?? "local pipeline failed");
+      }
+
       const intent = await this.runStage("intent", () => this.stageIntent());
       await this.runStage("requirements", async () => {
         this.requirements = await this.stageRequirements(intent);
@@ -309,7 +340,20 @@ class Gateway {
       return { ok: true };
     } catch (err) {
       /* honest degradation: with no model gateway configured, the deterministic
-         local engine runs the very same ten stages for real instead of failing. */
+         local engine runs the very same ten stages for real instead of failing.
+         The vision mode is the exception — a screenshot cannot be read without
+         a model, so the run fails honestly and the credits refund. */
+      if (err?.providerUnreachable && this.requiresVision) {
+        const message = "The screenshot needs a vision model, but no model gateway is configured in this environment. Credits were refunded — retry once a vision provider is reachable.";
+        const canceled = this.isCanceled();
+        if (!canceled) {
+          this.db.prepare(
+            "UPDATE generation_runs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?",
+          ).run(message.slice(0, 500), nowIso(), this.runId);
+          this.event("run", message, "error");
+        }
+        return { ok: false, canceled, error: message };
+      }
       if (err?.providerUnreachable) {
         this.stages = STAGE_KEYS.map((key) => ({ key, status: "pending", ms: 0 }));
         this.db.prepare("UPDATE generation_runs SET stages = ? WHERE id = ?")

@@ -7,6 +7,7 @@ export interface ModeOption {
 
 export const MODE_OPTIONS: ModeOption[] = [
   { value: "prompt_to_website", label: "Prompt to website" },
+  { value: "screenshot_to_website", label: "Screenshot to website" },
   { value: "prompt_to_component", label: "Prompt to component" },
   { value: "prompt_to_section", label: "Prompt to section" },
   { value: "prompt_to_layout", label: "Prompt to layout" },
@@ -21,6 +22,7 @@ export const MODE_OPTIONS: ModeOption[] = [
 export const MODE_COSTS: Record<GenerationMode, number> = {
   prompt_to_website: 25,
   prompt_to_layout: 25,
+  screenshot_to_website: 25,
   ai_redesign: 15,
   ai_refactor: 12,
   ai_bug_fix: 10,

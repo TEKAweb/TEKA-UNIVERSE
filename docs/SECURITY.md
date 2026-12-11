@@ -1,46 +1,46 @@
 # Security Strategy
 
+Primary runtime: **Node 24 (`server/`)**. The Laravel `backend/` mirrors the same contract for PHP self-hosters; where the two differ, this document describes the Node runtime first.
+
 ## 1. Authentication & session
-- Laravel 12 + Sanctum **personal access tokens** (SPA Bearer flow). Tokens are revocable per device (`/auth/logout` revokes the current token).
-- Passwords: bcrypt (cost 12), `Hash::check` on login, standard confirmation field on register.
-- Login/register throttled to 10/min/IP (`throttle:auth`); generic error messages avoid user enumeration.
+- Bearer-token SPA flow: sessions are opaque random tokens stored as **SHA-256 hashes** (`tokens.token_hash`, unique index); the raw token never touches the database. `/auth/logout` deletes the current hash — revocation is verified by tests at the source of truth.
+- Passwords: bcrypt via `bcryptjs`; generic error messages avoid user enumeration.
+- Login/register throttled to 15/min/IP by the shared rate limiter.
 
 ## 2. Authorization
-- Every project/run-scoped endpoint passes through a Policy (`ProjectPolicy`, `GenerationRunPolicy`): ownership is enforced server-side, cross-user access returns 404/403 — covered by feature tests.
-- `is_admin` gate reserved for admin console (Phase 8+); no admin route exists before that gate does.
+- Every project/run-scoped query is **ownership-scoped in SQL** (`WHERE id = ? AND user_id = ? AND deleted_at IS NULL`) — cross-user access returns 404, covered by feature tests. Public surfaces (`/preview/:token`, `/p/:token`) resolve by high-entropy token only, with no user context and no mutation endpoints.
+- `is_admin` is reserved for a future admin console; no admin route exists.
 
 ## 3. Input validation & output safety
-- All writes via FormRequests (typed validation, whitelist fields).
-- Generated output is allowlisted: registered block types, token registry colors/fonts, no external URLs, no inline event handlers beyond the known bridge script. The gateway re-validates structure before marking a run `succeeded`.
-- Preview serving: static HTML from storage with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'`, `X-Content-Type-Options: nosniff`, `Content-Disposition` sane defaults, signed expiring token. PHP never executes anything under `storage/app/previews`.
+- Every write validates types and sizes server-side: prompt ≤ 8 KB, reference image ≤ 2 MB with a strict data-URL allowlist, instructions ≤ 4 KB, fix-code lists whitelisted and capped.
+- Generated output is allowlisted: registered block types, token registry colors/fonts, no external URLs beyond the Google Fonts allowlist, no external `<script src>`. The gateway re-validates structure (`validateManifest`) before marking a run `succeeded` — and re-validates again after AI edits, critic fixes and agent executions.
+- The JSON extractor never parses `<think>` reasoning blocks — model text cannot smuggle instructions into the manifest.
 
-## 4. Isolation of generated code
-- v1: generated sites are **static HTML/CSS** — no server execution, no DB, no filesystem access. This is a real isolation boundary, honestly scoped.
-- Phase 4+ (roadmap): disposable per-run containers, network-disabled, CPU/memory/time-limited — tracked in `docs/ROADMAP.md`, not claimed as shipped.
+## 4. Preview & publish isolation
+- Static renders carry **zero `<script>`**, so preview and TEKA Cloud responses enforce `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data:; script-src 'none'; object-src 'none'; form-action 'none'; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'` plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. There is **no `unsafe-inline` for scripts** — execution of injected JavaScript is blocked outright, not merely restricted.
+- v1 generated sites are static HTML/CSS — no server execution, no DB, no filesystem access. Phase 4+ (roadmap): disposable per-run containers, network-disabled, CPU/memory/time-limited — tracked in `docs/ROADMAP.md`, not claimed as shipped.
 
 ## 5. Secrets & configuration
-- Provider keys live only in backend env (`AI_OPENAI_KEY`, `AI_ANTHROPIC_KEY`) and are never returned by any endpoint.
-- `.env` is git-ignored; `.env.example` contains placeholders only. The bootstrap CI pipeline uses GitHub Secrets, never literal keys in the repo.
-- The repo never contains the GitHub PAT used to push; it lives outside the working tree and should be **revoked after bootstrap** since it transited chat.
+- Model access lives behind the server-side z-ai-web-dev-sdk gateway; no provider key is returned by any endpoint. The Figma import accepts a personal access token **per request** and never stores it; a server-side `FIGMA_TOKEN` env is optional and likewise never echoed.
+- `.env*` is git-ignored. The repo never contains the GitHub PAT or Vercel token used to ship it; both live outside the working tree and should be rotated after bootstrap since they transited chat.
+- `TEKA_LOCAL_ONLY=1` is a documented deployment option that pins all engines to the deterministic local path.
 
-## 6. Rate limiting & abuse prevention
-- `throttle:api` 60/min; `throttle:auth` 10/min; generation creation 10/min + per-plan monthly generation quota.
-- Credits enforced server-side with row-locked wallet transactions; client-reported numbers are never trusted.
+## 6. Rate limiting & proxy trust
+- The rate limiter (`server/src/ratelimit.js`) keeps fixed-window counters in **SQLite** (same WAL database) — counters survive restarts and are shared by every instance pointing at the same `TEKA_DATA_DIR`. Limits: general 240/min, auth 15/min, generation 10/min, surfaced via `X-RateLimit-*` / `Retry-After` headers. If the database is unavailable, the limiter degrades to an in-process store — enforcement never stops. Redis remains the documented multi-host upgrade path.
+- `trust proxy` is **never** blindly `true`: one hop on Vercel, loopback locally, and fully configurable via `TEKA_TRUST_PROXY` (`false` | `true` | hop count | IP) for other hosts. Behind an untrusted proxy set it to `false` so rate limiting keys on the socket address.
 
-## 7. CSRF, CORS, headers
-- SPA uses Bearer tokens → cookie CSRF surface removed by design; Sanctum stateful domains remain configurable for future web flows.
-- CORS restricted to configured frontend origins only (`config/cors.php`).
-- Security headers via middleware: `X-Frame-Options: SAMEORIGIN` (app), `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff`.
+## 7. Durable queue & financial integrity
+- Credits are charged server-side inside transactions; client-reported numbers are never trusted. Refunds are exactly-once (ledger guard) and drive from three paths: honest failure, cancel, and boot recovery of runs orphaned by a restart — the ledger is the source of truth.
+- Payments and custom domains are explicit `501 …_pending_integration` endpoints instead of fake success states.
 
-## 8. Audit & observability
-- Append-only `activity_logs` on security-relevant actions (auth, project delete, restore, generation accept) with IP/UA.
-- Generation events give per-stage forensics; failed runs retain actionable errors but never log raw prompts in activity logs.
-- Structured logging (daily channel), queue job failure alerts scheduled with monitoring phase.
+## 8. CSRF, CORS, headers
+- SPA uses Bearer tokens → cookie CSRF surface removed by design.
+- Security headers on every answer: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`; the SPA shell adds `X-Frame-Options: SAMEORIGIN`.
 
-## 9. Quotas & freemium enforcement
-- Plan limits (`max_projects`, monthly credits) validated on every relevant request server-side.
-- Wallet mutation only through `CreditLedger` (transaction + lock) — no direct balance writes anywhere in the codebase.
+## 9. Audit & observability
+- Append-only `activity_log` on security-relevant actions (auth, project create/delete, generation accept, publish, agent execution) — run metadata only, never raw prompts.
+- `generation_events` give per-stage forensics; queue recovery logs orphan closures at boot.
 
 ## 10. Dependency & supply chain
-- Backend deps pinned in `composer.lock` once generated; frontend uses exact versions in `package.json` + lockfile.
-- CI runs the test suites on every push; Dependabot config included (`.github/dependabot.yml`) for composer + npm ecosystems.
+- Exact versions in `package.json` + lockfiles for frontend, server and root; Laravel deps pinned in `composer.lock`.
+- CI runs the **server suite (Node 24)**, the frontend suite and the Laravel suite on every push; Dependabot config covers composer + npm ecosystems.

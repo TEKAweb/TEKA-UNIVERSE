@@ -1,70 +1,61 @@
 # Database Architecture
 
-Production: **MySQL 8** (`utf8mb4_unicode_ci`) · Dev/Test: SQLite (migrations are driver-portable). All tables use InnoDB-compatible, driver-neutral column types. Timestamps + soft deletes where noted.
+Primary runtime: **SQLite via `node:sqlite` (WAL)** in `server/` — one real database file at `TEKA_DATA_DIR` (Vercel: `/tmp/teka-data` per instance; long-running hosts: `server/data`). The Laravel `backend/` mirrors the schema in portable migrations (MySQL 8 in PHP production). All timestamps are ISO strings; soft deletes where noted.
 
 ## Entity relationship overview
 
 ```
-users 1─1 credit_wallets 1─* credit_transactions
-users 1─* subscriptions *─1 plans
-users 1─* projects 1─* project_versions
+users 1─1 wallets 1─* credit_transactions
+users 1─1 subscriptions *─1 plans
+users 1─* projects 1─* project_versions 1─* publishes
 users 1─* generation_runs 1─* generation_events
-generation_runs *─1 projects (nullable — runs may be standalone)
+users 1─* agent_runs *─1 projects
 users 1─* notifications
-users 1─* activity_logs (polymorphic subject)
+users 1─* activity_log
+(rate_limits — key/counters, not user-owned)
 ```
 
-## Tables
+## Tables (Node runtime)
 
 ### users
-`id` ULID pk · `name` string · `email` string unique · `email_verified_at` nullable · `password` string (hashed) · `locale` enum(`en`,`fa`) default `en` · `theme` enum(`dark`,`light`,`system`) default `dark` · `avatar_color` string(7) default generated · `is_admin` bool default false · `last_seen_at` nullable · timestamps · softDeletes
+`id` text pk (`u_…`) · `name` · `email` unique (case-insensitive collation) · `password_hash` (bcrypt) · `locale` default `en` · `theme` default `dark` · `avatar_color` default `#8657FF` · `is_admin` int default 0 · `created_at`
 
-### personal_access_tokens (Sanctum)
-standard Sanctum migration — Bearer token auth for the SPA.
+### tokens
+`id` · `user_id` fk cascade · `token_hash` unique (SHA-256 of the bearer) · `expires_at` · `last_used_at` · `created_at`
 
-### plans
-`id` ULID pk · `code` unique (`free`,`pro`,`business`) · `name` string · `description` text nullable · `price_monthly` **nullable** decimal — `NULL` means *pricing pending payment integration* (never a fabricated number) · `pricing_status` enum(`pending_integration`,`active`) default `pending_integration` · `credits_monthly` int · `max_projects` int · `features` json (feature flags per tier) · `sort` int · `is_active` bool · timestamps
-
-### subscriptions
-`id` ULID pk · `user_id` fk · `plan_id` fk · `status` enum(`active`,`pending_payment`,`canceled`,`past_due`) · `current_period_start`/`current_period_end` nullable dates · `provider` nullable string — stays `NULL` until a payment provider is integrated · `provider_ref` nullable · timestamps
-
-### credit_wallets
-`id` pk · `user_id` fk unique · `balance` int default 0 (non-negative CHECK) · `monthly_allowance` int default 0 · `allowance_reset_at` nullable date · timestamps. **Wallet mutations only through `CreditLedger` service** (row-locked transaction, ledger + wallet updated atomically).
-
-### credit_transactions
-`id` pk · `wallet_id` fk · `amount` int (signed) · `balance_after` int · `reason` enum(`monthly_allowance`,`generation_charge`,`generation_refund`,`admin_grant`,`signup_bonus`) · `reference_type`/`reference_id` nullable polymorphic · `meta` json nullable · `created_at`
+### plans / subscriptions / wallets / credit_transactions
+As seeded server-side (`server/src/db.js`): `free` (200cr · 3 projects), `pro` (2,000cr · 50), `business` (6,000cr · 250) — all `pricing_status: pending_integration`, `price_monthly: null` (never a fabricated number). Wallet mutations happen only inside `withTransaction` through `chargeCredits` / `grantCredits` (ledger row + balance atomically; refunds carry `generation_refund` with the run id in `meta` for exactly-once guards).
 
 ### projects
-`id` ULID pk · `user_id` fk · `name` string · `slug` string (per-user unique) · `description` text nullable · `category` enum(`website`,`landing`,`portfolio`,`shop`,`dashboard`,`blog`,`other`) default `website` · `status` enum(`draft`,`published`,`archived`) default `draft` · `tech_stack` json (e.g. `{"framework":"teka-static","css":"custom"}`) · `manifest` longtext json (see ARCHITECTURE §4) · `preview_token` string unique nullable · `last_opened_at` nullable · timestamps · softDeletes. Indexes: `(user_id, status)`, `slug` unique per user.
+`id` · `user_id` fk · `name` · `slug` · `description` · `category` · `status` (`draft`/`published`/`archived`) · `tech_stack` json · `theme_direction` · `manifest` json (see ARCHITECTURE §4) · `preview_token` unique · `published_version` int nullable · `published_token` unique nullable · `published_at` nullable · `created_at` / `updated_at` / `last_opened_at` / `deleted_at`. Index `(user_id, deleted_at, updated_at)`.
 
 ### project_versions
-`id` pk · `project_id` fk · `version` int (increment per project) · `manifest` longtext json · `message` string nullable · `created_by` fk users · `created_at`. Unique `(project_id, version)`.
+`project_id` fk · `version` int (per-project increment) · `message` · `manifest` json · `created_at`; unique `(project_id, version)`.
+
+### publishes (TEKA Cloud)
+`id` · `project_id` fk cascade · `version` int · `token` unique (the /p/ URL token) · `active` int — exactly one active row per project · `created_at`. Rollback flips `active` and repoints `projects.published_*`.
 
 ### generation_runs
-`id` ULID pk · `user_id` fk · `project_id` fk nullable · `mode` enum(`prompt_to_website`,`prompt_to_component`,`prompt_to_section`,`prompt_to_layout`,`ai_redesign`,`ai_refactor`,`ai_bug_fix`,`content_generation`) · `prompt` text · `style_direction` string nullable (Design Universe key) · `language` enum(`en`,`fa`) · `status` enum(`queued`,`running`,`succeeded`,`failed`,`canceled`) default `queued` · `driver` string nullable (which AI driver actually served) · `stages` json (array of `{key,status,ms}`) · `result_manifest` longtext json nullable · `result_pages` json nullable (page list) · `tokens_in`/`tokens_out` int default 0 (LLM drivers only; local engine = 0) · `credits_spent` int default 0 · `error` text nullable · `preview_token` nullable string unique · `started_at`/`finished_at` nullable · timestamps
+`id` (`gr_…`) · `user_id` fk · `mode` (`prompt_to_website`,`prompt_to_layout`,`screenshot_to_website`,`ai_redesign`,`ai_refactor`,`ai_bug_fix`,`prompt_to_component`,`prompt_to_section`,`content_generation`) · `prompt` · `style_direction` · `language` · `status` (`queued`/`running`/`succeeded`/`failed`/`canceled`) · `driver` (e.g. `zai-glm-4-plus`, `teka-local-v1`) · `stages` json · `result_manifest` / `result_pages` · `tokens_in`/`tokens_out` · `credits_spent` · `error` · `preview_token` · `started_at` (queue claim) · `created_at` / `finished_at`. Index `(user_id, created_at)`.
 
 ### generation_events
-`id` pk · `run_id` fk · `stage` string (`intent`,`requirements`,`page_plan`,`design_system`,`components`,`codegen`,`dependency_validation`,`compile`,`error_detection`,`refinement`) · `message` string · `level` enum(`info`,`warning`,`error`) default `info` · `payload` json nullable · `created_at`. Composite index `(run_id, id)` for ordered streaming.
+`run_id` fk cascade · `stage` · `message` · `level` (`info`/`warning`/`error`) · `payload` json · `created_at`; index `(run_id, id)` for ordered streaming.
 
-### notifications
-`id` ULID pk · `user_id` fk · `type` string · `title` string · `body` text · `data` json nullable · `read_at` nullable · `created_at`
+### agent_runs (TEKA Agent)
+`id` (`ag_…`) · `project_id` fk · `user_id` fk · `status` (`awaiting_approval`/`completed`/`dismissed`) · `findings` json · `plan` json (risk-rated steps) · `steps` json (timings) · `executed` json (applied ops + version) · `created_at` / `finished_at`.
 
-### activity_logs
-`id` pk · `user_id` nullable fk · `action` string (`project.created`,`project.deleted`,`generation.accepted`,…) · `subject_type`/`subject_id` nullable polymorphic · `meta` json nullable · `ip` string(45) nullable · `user_agent` string nullable · `created_at`. Append-only; no updates, no deletes (audit trail).
+### notifications / activity_log / rate_limits
+Notifications are typed (`welcome`, `generation_succeeded`, `cloud_published`, `agent_completed`, …). `activity_log` is append-only with `action`, polymorphic `subject_*`, `meta`. `rate_limits` holds fixed-window counters (`key` pk, `count`, `reset_at`) shared by all instances on the same database.
 
 ## Integrity & lifecycle rules
 
-1. **Credits are never computed client-side.** Charge happens in a DB transaction: lock wallet → verify balance ≥ cost → insert ledger row → decrement balance → mark run `running`. On hard failure, refund row + status `failed` with actionable `error`.
-2. **Plan quotas** (`max_projects`, monthly credits) are read from the user's active plan server-side on every relevant request; exceeding returns `402` (credits) or `422` with quota field (projects).
-3. **Monthly allowance reset** is applied lazily on wallet read (no cron dependency): if `allowance_reset_at < today`, grant `monthly_allowance` and reset date.
-4. **Version history**: saving from the editor creates `project_versions` rows; restore copies the old manifest into the live project (and records a new version, so history is never destructive).
-5. **Soft-deleted projects** remain recoverable for 30 days (admin tooling scheduled).
+1. **Credits are never computed client-side.** Charge = transaction (verify balance → ledger row → decrement); refunds are exactly-once via a ledger guard keyed on the run id.
+2. **Durable queue recovery**: at boot, `running` runs (no worker survives a restart) close as `failed` with refund; `queued` runs are re-driven.
+3. **Plan quotas** (`max_projects`, monthly credits) are enforced server-side on every relevant request (`402` credits, `422 quota_exceeded` projects).
+4. **Monthly allowance reset** is applied lazily on wallet read — no cron dependency.
+5. **Version history is never destructive**: restore records a new version; publish snapshots the manifest; rollback only repoints the public token.
 
-## Seeder (DatabaseSeeder)
+## Migration discipline (Node runtime)
 
-- Plans: `free` (200 credits, 3 projects), `pro` (2,000 credits, 50 projects), `business` (6,000 credits, 250 projects) — all `pricing_status: pending_integration`, `price_monthly: null`.
-- Demo user `demo@teka.universe` with wallet bonus, three sample projects with full manifests.
+Schema lives in `server/src/db.js`: idempotent `CREATE TABLE IF NOT EXISTS` + guarded `ALTER TABLE … ADD COLUMN` helpers (`addColumnIfMissing`) so restarts migrate in place. Laravel migrations mirror the same shapes for PHP stacks.
 
-## Migration discipline
-
-One concern per migration, reversible `down()`, foreign keys with `cascadeOnDelete()` on owned rows, ULID keys for user-facing resources (unguessable in URLs), integer keys for internal ledgers.

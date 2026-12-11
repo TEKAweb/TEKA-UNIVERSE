@@ -167,6 +167,44 @@ CREATE INDEX IF NOT EXISTS idx_tx_user ON credit_transactions(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, created_at);
 `);
 
+/* ── lightweight column migrations (node:sqlite has no addColumn-if-missing) ── */
+function addColumnIfMissing(table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
+}
+addColumnIfMissing("generation_runs", "started_at", "started_at TEXT");
+/* TEKA Cloud — publish bookkeeping */
+addColumnIfMissing("projects", "published_version", "published_version INTEGER");
+addColumnIfMissing("projects", "published_token", "published_token TEXT");
+addColumnIfMissing("projects", "published_at", "published_at TEXT");
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'awaiting_approval',
+  findings TEXT NOT NULL DEFAULT '[]',
+  plan TEXT NOT NULL DEFAULT '[]',
+  steps TEXT NOT NULL DEFAULT '[]',
+  executed TEXT,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_agent_project ON agent_runs(project_id, created_at);
+
+/* TEKA Cloud — published version history */
+CREATE TABLE IF NOT EXISTS publishes (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  active INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_publish_project ON publishes(project_id, created_at);
+`);
+
 /* ── plans seed (server-enforced, mirrors backend/config/teka.php) ── */
 const PLANS = [
   {
@@ -199,6 +237,7 @@ for (const p of PLANS) insertPlan.run(p.id, p.code, p.name, p.description, p.pri
 export const CREDIT_COSTS = {
   prompt_to_website: 25,
   prompt_to_layout: 25,
+  screenshot_to_website: 25,
   ai_redesign: 15,
   ai_refactor: 12,
   ai_bug_fix: 10,
@@ -209,6 +248,8 @@ export const CREDIT_COSTS = {
 export const SIGNUP_BONUS = 150;
 export const ALLOWANCE_RESET_DAYS = 30;
 export const MAX_PROMPT_BYTES = 8192;
+export const MAX_IMAGE_BYTES = 2_000_000; // screenshot-to-website reference images
+export const IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
 
 export const PLAN_FEATURES = Object.fromEntries(PLANS.map((p) => [p.code, p]));
 

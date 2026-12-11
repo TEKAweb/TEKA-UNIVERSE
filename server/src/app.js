@@ -16,14 +16,30 @@ import { projectRoutes } from "./projects.js";
 import { generationRoutes } from "./generations.js";
 import { notificationRoutes } from "./notifications.js";
 import { previewRoutes } from "./preview.js";
+import { cloudRoutes, publicCloudRoutes } from "./cloud.js";
+import { aiRoutes } from "./ai-routes.js";
 import { allPlans } from "./db.js";
 import { nowIso } from "./util.js";
+import { recoverOrphans, startQueueWorker, pokeQueue } from "./queue.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = express();
 
 app.disable("x-powered-by");
-app.set("trust proxy", true);
+/* Trust proxy — never blindly "true". Express only trusts the number of hops
+ * configured here when deriving req.ip for rate limiting. Defaults: one hop on
+ * Vercel (the edge proxy), loopback locally, and fully configurable via
+ * TEKA_TRUST_PROXY (false | true | number | specific IP) for other hosts.
+ * Behind an untrusted or misconfigured proxy, set TEKA_TRUST_PROXY=false and
+ * rate limiting falls back to the socket address. */
+const TRUST_PROXY = process.env.TEKA_TRUST_PROXY ?? (process.env.VERCEL === "1" ? "1" : "loopback");
+app.set(
+  "trust proxy",
+  TRUST_PROXY === "true" ? true
+    : TRUST_PROXY === "false" ? false
+    : /^\d+$/.test(TRUST_PROXY) ? Number(TRUST_PROXY)
+    : TRUST_PROXY,
+);
 app.use(express.json({ limit: "2mb" }));
 
 /* baseline security headers for every answer */
@@ -36,18 +52,30 @@ app.use((req, res, next) => {
 
 /* API v1 */
 const api = express.Router();
+api.use((req, res, next) => {
+  // serverless instances resume draining the durable queue on every request
+  pokeQueue();
+  next();
+});
 api.use("/auth", authRoutes());
 api.use("/me", meRoutes());
 api.use("/plans", planRoutes());
 api.use("/credits", creditRoutes());
 api.use("/projects", projectRoutes());
+api.use("/projects", cloudRoutes()); // publish / publishes / rollback / domains
 api.use("/generations", generationRoutes());
 api.use("/notifications", notificationRoutes());
+api.use("/ai", aiRoutes());
 api.get("/health", (_req, res) => res.json({ ok: true, time: nowIso(), plans: allPlans().length }));
 app.use("/api/v1", api);
 
-/* public preview runtime */
+/* public preview runtime + TEKA Cloud published sites */
 app.use("/preview", previewRoutes());
+app.use("/p", publicCloudRoutes());
+
+/* durable generation queue: recover orphaned runs once, then keep draining */
+recoverOrphans();
+startQueueWorker();
 
 /* unknown API paths answer JSON, never the SPA */
 app.use("/api", (_req, res) => {

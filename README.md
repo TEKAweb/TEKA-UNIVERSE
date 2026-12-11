@@ -4,12 +4,12 @@
 
 ### Imagine Anything. Build Everything.
 
-**Type one sentence. Watch a universe build your website — real AI, real code, real motion.**
+**Type one sentence — or drop a screenshot — and watch a universe build, refine and publish your website. Real AI, real code, real motion.**
 
-![status](https://img.shields.io/badge/status-live-8657FF?style=flat-square)
-![AI](https://img.shields.io/badge/AI-real%20LLM%20%C2%B7%20no%20mocks-4B9DFF?style=flat-square)
-![tests](https://img.shields.io/badge/tests-24%2F24-2ECC8F?style=flat-square)
-![stack](https://img.shields.io/badge/React%20%C2%B7%20TypeScript%20%C2%B7%20Node-F5F5FA?style=flat-square&labelColor=101321)
+![status](https://img.shields.io/badge/status-live%20on%20Vercel-8657FF?style=flat-square)
+![AI](https://img.shields.io/badge/AI-GLM%20vision%20%C2%B7%20no%20mocks-4B9DFF?style=flat-square)
+![tests](https://img.shields.io/badge/tests-52%20server%20%C2%B7%2027%20frontend-2ECC8F?style=flat-square)
+![stack](https://img.shields.io/badge/Node%2024%20%C2%B7%20React%2018%20%C2%B7%20TypeScript-F5F5FA?style=flat-square&labelColor=101321)
 ![license](https://img.shields.io/badge/license-MIT-A7A2BC?style=flat-square)
 
 <br>
@@ -27,17 +27,15 @@
 
 ## ✦ The experience
 
-**1 · Describe** — A single sentence: *"A luxury restaurant called Ramine, dark and elegant, with online reservations."*
+**1 · Describe** — A single sentence: *"A luxury restaurant called Ramine, dark and elegant, with online reservations."* Or drop a screenshot of a site you love — the vision model reads its layout, palette and mood.
 
-**2 · Watch** — A 10-stage pipeline runs live — intent → requirements → page plan → design system → components → codegen → validation → compile → error detection → refinement. Every stage is logged, timed and token-counted. You see exactly what the machine thinks.
+**2 · Watch** — A 10-stage pipeline runs live on a durable queue — intent → requirements → page plan → design system → components → codegen → validation → compile → error detection → refinement. Every stage is logged, timed and token-counted. You see exactly what the machine thinks.
 
-**3 · Refine** — The Visual Studio opens: canvas, layers, inspector, console — and **Monaco** with the real source code underneath. Select a block, edit its text, save the code, replay the motion.
+**3 · Refine** — The Visual Studio opens: canvas, layers, inspector, console, **Monaco** with the real source, and version-vs-canvas diffs. Then talk to it: **AI Builder** turns one sentence into a structure-preserving, versioned change ("add a pricing section", "make it luxury") — the **Critic** scores the design and fixes what it finds — the **Agent** audits the whole project and executes only the steps you approve. **TEKA Copilot** (`teka-coder-v1`, fully local) explains code, applies real repairs and rewrites copy.
 
 **4 · Move** — The Motion Laboratory assigns cinematic presets (`cinematic`, `blurReveal`, `parallaxDrift`…) with per-parameter control — EN and FA, RTL-aware.
 
-**5 · Talk to it** — **TEKA Copilot** (`teka-coder-v1`) lives inside the Visual Studio: explain the code, scan for issues, apply real auto-repairs, refactor, add a section from one sentence ("add a pricing section"), rewrite copy, restyle the design system — every action computed from your real project and applied as an undoable step. Fully local, works offline, EN + FA.
-
-**6 · Ship** — Export standalone HTML, share a CSP-hardened public preview, keep versioning server-side.
+**5 · Ship** — **TEKA Cloud**: one click publishes the current canvas to a public URL, keeps a published-version history, rolls back in one tap. Export standalone HTML, share a CSP-hardened preview, import from Figma.
 
 <br>
 
@@ -51,21 +49,22 @@ This project has one non-negotiable rule: **every success is verifiable, every f
 
 | Guarantee | Reality |
 | --- | --- |
-| AI generation | Real LLM calls through a server-side gateway. Model, tokens and stage timings are recorded per run |
-| No LLM configured? | The deterministic local engine (`teka-local-v1`) runs the same ten stages for real — labeled as such, never dressed up as a model |
-| Copilot | Every answer is computed from the project's actual manifest; every apply is a real diff you can undo |
-| Credits | Charged server-side, refunded automatically on failure or cancel — the ledger is the source of truth |
-| Data | One real database. No seed scripts pretending to be projects, no localStorage stand-ins |
-| Payments | `501 payments_pending_integration` — pricing waits for a real provider instead of pretending |
-| Quotas & auth | Enforced server-side (plan limits, ownership policies, bcrypt, SHA-256 session tokens) |
+| AI generation | Real GLM calls through a server-side gateway; model, tokens and stage timings recorded per run. No gateway? The deterministic `teka-local-v1` engine runs the same ten stages — labeled as such, never dressed up |
+| Screenshot mode | Real vision model on your image; without a reachable gateway the run fails honestly and refunds — it never pretends to see |
+| AI edits & Agent | Every change is a server-validated ops patch applied to the real manifest, saved as a version, undoable on the canvas |
+| Credits | Charged server-side, refunded automatically on failure, cancel **or** a server restart — the durable queue closes orphaned runs and pays back exactly once |
+| Preview & publish | `script-src 'none'` — generated sites carry zero scripts and cannot execute injected code |
+| Data | One real SQLite database. No seed scripts pretending to be projects, no localStorage stand-ins |
+| Payments & domains | `501 payments_pending_integration` / `501 domains_pending_integration` — explicit gates instead of fake success |
+| Quotas & auth | Enforced server-side (plan limits, ownership-scoped queries, bcrypt, SHA-256 session tokens) |
 
 ## ✦ Inside the box
 
 | Layer | Stack | Role |
 | --- | --- | --- |
-| `frontend/` | React 18 · TypeScript · Vite · Tailwind · Zustand · Monaco | Landing (EN/FA · RTL), dashboard, generation wizard, Visual Studio, Motion Lab, settings |
-| `server/` | Node 24 · Express · `node:sqlite` · z-ai-web-dev-sdk | The live runtime: full `/api/v1` REST contract, AI gateway, credits, preview runtime |
-| `backend/` | Laravel 12 · PHP 8.2 | Self-host parity API — same contract, migrations, policies and PHPUnit suites for PHP stacks |
+| `frontend/` | React 18 · TypeScript · Vite · Tailwind · Zustand · Monaco | Landing (EN/FA · RTL), dashboard, generation wizard (prompt + screenshot modes), Visual Studio, AI Builder, Motion Lab, Figma import |
+| `server/` | Node 24 · Express · `node:sqlite` · z-ai-web-dev-sdk | The live runtime: full `/api/v1` REST contract, AI gateway + vision, durable queue, design intelligence, agent, TEKA Cloud |
+| `backend/` | Laravel 12 · PHP 8.2 | Parity API for PHP self-hosters — same contract, migrations and PHPUnit suites |
 | `docs/` | — | The binding blueprints: [architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [database](docs/DATABASE.md) · [AI](docs/AI-ORCHESTRATION.md) · [security](docs/SECURITY.md) · [roadmap](docs/ROADMAP.md) |
 
 ## ✦ Quick start
@@ -82,11 +81,13 @@ npm start        # → http://localhost:3000
 ```
 
 ```bash
-npm test                    # 27 contract tests, no AI cost
+npm test                    # 52 server + 27 frontend tests, no AI cost
 RUN_AI_TESTS=1 npm test     # + one real end-to-end AI run (spends 25 credits)
 ```
 
 Free plan: **3 projects · 200 monthly credits + 150 signup bonus.**
+
+Deployment options: `TEKA_LOCAL_ONLY=1` pins every engine to the deterministic local path (fully offline, honestly labeled). `TEKA_DATA_DIR` points the SQLite file at a persistent volume. `TEKA_TRUST_PROXY` tunes proxy trust — never blindly enabled.
 
 ## ✦ One-click production (Vercel)
 
@@ -95,12 +96,7 @@ vercel link --yes --project teka-universe
 vercel --prod --yes
 ```
 
-One repo, one app: the SPA ships as static assets, `/api/*` and `/preview/*`
-bridge to the same Express app on Node 24 serverless. Without model
-credentials the gateway hands runs to the local engine automatically — the
-deployment is alive out of the box. On serverless the SQLite file lives in
-`/tmp` for the instance's lifetime; point `TEKA_DATA_DIR` at a persistent
-volume for durable storage.
+One repo, one app: the SPA ships as static assets, `/api/*`, `/preview/*` and `/p/*` bridge to the same Express app on Node 24 serverless. Without model credentials the gateway hands runs to the local engine automatically — the deployment is alive out of the box. On serverless the SQLite file lives in `/tmp` for the instance's lifetime; point `TEKA_DATA_DIR` at a persistent volume for durable storage.
 
 ## ✦ Design language
 
@@ -111,6 +107,8 @@ Cinematic by construction — one token registry drives the platform *and* every
 Twelve design directions — *minimal, luxury, editorial, brutalist, futuristic, glassmorphism,
 neobrutalism, corporate, creative, experimental, 3D immersive, retro-future* — each locked to
 curated palettes, font pairs and radii. Persian output switches to **Vazirmatn + RTL** automatically.
+
+Released under the [MIT license](LICENSE).
 
 ---
 
