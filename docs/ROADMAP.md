@@ -20,7 +20,7 @@ Discipline: every phase has explicit gates. Status is honest — nothing is mark
 
 ## Upcoming work (ordered)
 
-1. **CI green on first push** — backend phpunit (PHP 8.3 + sqlite) and frontend typecheck/test/build must pass on GitHub Actions.
+1. ~~CI green on first push~~ — **Done** (2026-12-11). The first run surfaced four real issues, each fixed and verified by CI: Laravel 11 EOL (upgraded to 12), missing PSR-4 compliance, missing `nunomaduro/collision`, Eloquent FK mismatches on wallet/run relations, and a multibyte-safe brand-trim bug that broke Persian generation. Backend: 38 tests passing. Frontend: 13 tests + build passing.
 2. **Screenshot-to-website** — reference-image ingestion through the gateway (vision model adapter), output constrained to existing block templates.
 3. **Containerized preview runtime** — per-run disposable sandbox, network-disabled, CPU/time-limited.
 4. **Playwright E2E** — auth → generate → edit → export golden path across devices.
