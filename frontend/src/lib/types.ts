@@ -1,0 +1,176 @@
+/** TEKA UNIVERSE — API contracts (mirrors backend FormRequests / Resources, docs/API.md). */
+
+export type Locale = "en" | "fa";
+export type ThemeMode = "dark" | "light" | "system";
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  locale: Locale;
+  theme: ThemeMode;
+  avatar_color: string;
+  is_admin: boolean;
+  created_at: string;
+}
+
+export interface Wallet {
+  balance: number;
+  monthly_allowance: number;
+  allowance_reset_at: string | null;
+}
+
+export interface Plan {
+  id: string;
+  code: "free" | "pro" | "business";
+  name: string;
+  description: string | null;
+  price_monthly: number | null; // null = pricing pending payment integration
+  pricing_status: "pending_integration" | "active";
+  credits_monthly: number;
+  max_projects: number;
+  features: Record<string, boolean>;
+}
+
+export interface Subscription {
+  status: "active" | "pending_payment" | "canceled" | "past_due";
+  current_period_start: string | null;
+  current_period_end: string | null;
+  plan: Plan;
+}
+
+export interface CreditTransaction {
+  id: number;
+  amount: number;
+  balance_after: number;
+  reason: string;
+  meta: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface WorkspaceStats {
+  projects_count: number;
+  generations_this_month: number;
+  credits_balance: number;
+  storage_used_kb: number;
+  recent_activity: ActivityItem[];
+}
+
+export interface ActivityItem {
+  id: number;
+  action: string;
+  subject_type: string | null;
+  subject_id: string | null;
+  meta: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export type ProjectCategory = "website" | "landing" | "portfolio" | "shop" | "dashboard" | "blog" | "other";
+export type ProjectStatus = "draft" | "published" | "archived";
+
+export interface ProjectCard {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  category: ProjectCategory;
+  status: ProjectStatus;
+  tech_stack: Record<string, string>;
+  updated_at: string;
+  last_opened_at: string | null;
+  preview_url: string | null;
+  theme_direction: string | null;
+  page_count: number;
+}
+
+export interface ProjectFull extends ProjectCard {
+  manifest: import("./manifest").Manifest;
+  created_at: string;
+}
+
+export interface ProjectVersion {
+  id: number;
+  version: number;
+  message: string | null;
+  created_at: string;
+}
+
+export type GenerationMode =
+  | "prompt_to_website"
+  | "prompt_to_component"
+  | "prompt_to_section"
+  | "prompt_to_layout"
+  | "ai_redesign"
+  | "ai_refactor"
+  | "ai_bug_fix"
+  | "content_generation";
+
+export type GenerationStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";
+
+export interface GenerationEvent {
+  id: number;
+  stage: string;
+  message: string;
+  level: "info" | "warning" | "error";
+  payload: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface GenerationRun {
+  id: string;
+  mode: GenerationMode;
+  prompt: string;
+  style_direction: string | null;
+  language: Locale;
+  status: GenerationStatus;
+  driver: string | null;
+  stages: { key: string; status: string; ms: number }[];
+  result_manifest: import("./manifest").Manifest | null;
+  result_pages: string[] | null;
+  tokens_in: number;
+  tokens_out: number;
+  credits_spent: number;
+  error: string | null;
+  preview_url: string | null;
+  created_at: string;
+}
+
+export interface AppNotification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown> | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface Paginated<T> {
+  data: T[];
+  meta?: { current_page: number; last_page: number; per_page: number; total: number };
+}
+
+export interface AuthPayload {
+  user: User;
+  token: string;
+}
+
+export interface MePayload {
+  user: User;
+  wallet: Wallet;
+  subscription: Subscription;
+}
+
+export interface StatsPayload {
+  user: User;
+  wallet: Wallet;
+  subscription: Subscription;
+  stats: WorkspaceStats;
+}
+
+export interface ApiErrorShape {
+  message: string;
+  code?: string;
+  errors?: Record<string, string[]>;
+  status: number;
+}

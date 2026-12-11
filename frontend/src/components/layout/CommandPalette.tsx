@@ -1,0 +1,135 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useUi } from "@/stores/ui";
+import { useProjects } from "@/stores/projects";
+import { Kbd } from "@/components/ui/primitives";
+import { useHotkey } from "@/hooks";
+import {
+  ArrowRight, FolderKanban, LayoutDashboard, LogOut, Search, Sparkles, Wand2, Waves,
+} from "lucide-react";
+import { useAuth } from "@/stores/auth";
+import { cn } from "@/lib/utils";
+
+interface Action {
+  id: string;
+  label: string;
+  hint?: string;
+  icon: React.ReactNode;
+  group: "Navigate" | "Create" | "Projects" | "Account";
+  run: () => void;
+}
+
+export function CommandPalette() {
+  const { paletteOpen, setPaletteOpen } = useUi();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
+  const { list } = useProjects();
+  const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const activeRef = useRef(0);
+
+  useHotkey({ key: "k", meta: true }, () => setPaletteOpen(!paletteOpen));
+  useEffect(() => {
+    if (paletteOpen) {
+      setQuery("");
+      activeRef.current = 0;
+      setTimeout(() => inputRef.current?.focus(), 30);
+    }
+  }, [paletteOpen]);
+
+  const actions = useMemo<Action[]>(() => {
+    const nav: Action[] = [
+      { id: "nav-dash", label: "Go to Dashboard", icon: <LayoutDashboard className="size-4" />, group: "Navigate", run: () => navigate("/app") },
+      { id: "nav-projects", label: "Browse projects", icon: <FolderKanban className="size-4" />, group: "Navigate", run: () => navigate("/app?view=projects") },
+      { id: "nav-generate", label: "Generate with AI", icon: <Sparkles className="size-4" />, group: "Navigate", run: () => navigate("/generate") },
+      { id: "nav-motion", label: "Open Motion Lab", icon: <Waves className="size-4" />, group: "Navigate", run: () => navigate("/motion-lab") },
+    ];
+    const create: Action[] = [
+      { id: "new-project", label: "New empty project", hint: "Ctrl N", icon: <Wand2 className="size-4" />, group: "Create", run: () => navigate("/generate?mode=blank") },
+    ];
+    const projects: Action[] = list.slice(0, 8).map((p) => ({
+      id: `open-${p.id}`,
+      label: p.name,
+      icon: <FolderKanban className="size-4" />,
+      group: "Projects",
+      run: () => navigate(`/studio/${p.id}`),
+    }));
+    const account: Action[] = user
+      ? [{ id: "logout", label: "Sign out", icon: <LogOut className="size-4" />, group: "Account", run: () => void logout() }]
+      : [];
+    return [...nav, ...create, ...projects, ...account];
+  }, [navigate, list, user, logout]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return actions;
+    return actions.filter((a) => a.label.toLowerCase().includes(q));
+  }, [actions, query]);
+
+  const groups = useMemo(() => {
+    const map = new Map<Action["group"], Action[]>();
+    filtered.forEach((a) => {
+      const arr = map.get(a.group) ?? [];
+      arr.push(a);
+      map.set(a.group, arr);
+    });
+    return [...map.entries()];
+  }, [filtered]);
+
+  const flat = groups.flatMap(([, items]) => items);
+
+  if (!paletteOpen) return null;
+  return (
+    <div className="fixed inset-0 z-[70] flex items-start justify-center pt-[14vh] px-4" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div className="absolute inset-0 bg-obsidian/70 backdrop-blur-sm animate-fade-in" onClick={() => setPaletteOpen(false)} />
+      <div className="relative w-full max-w-lg tk-panel shadow-e4 animate-scale-in overflow-hidden">
+        <div className="flex items-center gap-3 border-b border-line px-4 h-12">
+          <Search className="size-4 text-ink-muted" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") { e.preventDefault(); activeRef.current = Math.min(activeRef.current + 1, flat.length - 1); }
+              if (e.key === "ArrowUp") { e.preventDefault(); activeRef.current = Math.max(activeRef.current - 1, 0); }
+              if (e.key === "Enter" && flat[activeRef.current]) { flat[activeRef.current].run(); setPaletteOpen(false); }
+              if (e.key === "Escape") setPaletteOpen(false);
+            }}
+            placeholder="Search projects, actions, navigation…"
+            className="flex-1 bg-transparent text-sm outline-none placeholder:text-ink-muted/60"
+          />
+          <Kbd>ESC</Kbd>
+        </div>
+        <div className="max-h-80 overflow-y-auto p-2">
+          {flat.length === 0 ? (
+            <p className="text-sm text-ink-muted text-center py-8">No matches</p>
+          ) : (
+            groups.map(([group, items]) => (
+              <div key={group} className="mb-1">
+                <p className="px-3 pt-2 pb-1 text-2xs font-semibold uppercase tracking-wider text-ink-muted/70">{group}</p>
+                {items.map((a) => {
+                  const idx = flat.indexOf(a);
+                  return (
+                    <button
+                      key={a.id}
+                      className={cn(
+                        "w-full flex items-center gap-3 h-9 px-3 rounded-lg text-sm transition-colors",
+                        idx === activeRef.current ? "bg-surface-2 text-ink" : "text-ink-muted hover:bg-surface-2/60 hover:text-ink",
+                      )}
+                      onMouseEnter={() => (activeRef.current = idx)}
+                      onClick={() => { a.run(); setPaletteOpen(false); }}
+                    >
+                      {a.icon}
+                      <span className="flex-1 text-left truncate">{a.label}</span>
+                      {a.hint ? <Kbd>{a.hint}</Kbd> : <ArrowRight className="size-3.5 opacity-40" />}
+                    </button>
+                  );
+                })}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

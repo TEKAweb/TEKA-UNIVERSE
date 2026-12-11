@@ -1,0 +1,142 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─────────────────────────────────────────────────────────────
+   TEKA UNIVERSE — design tokens (theme aware, CSS variables)
+   Dark is the default identity. Light theme provided for both.
+   ───────────────────────────────────────────────────────────── */
+:root,
+.dark {
+  --tk-bg: 8 9 15;            /* #08090F */
+  --tk-bg-2: 11 13 22;
+  --tk-surface: 16 19 33;     /* #101321 */
+  --tk-surface-2: 22 26 43;
+  --tk-ink: 245 245 250;      /* #F5F5FA */
+  --tk-ink-muted: 167 162 188; /* #A7A2BC */
+  --tk-line: 167 162 188 / 0.14;
+  --tk-line-strong: 167 162 188 / 0.30;
+}
+
+[data-theme="light"] {
+  --tk-bg: 245 246 248;
+  --tk-bg-2: 240 241 245;
+  --tk-surface: 255 255 255;
+  --tk-surface-2: 250 250 252;
+  --tk-ink: 16 19 33;
+  --tk-ink-muted: 92 98 115;
+  --tk-line: 16 19 33 / 0.10;
+  --tk-line-strong: 16 19 33 / 0.24;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-bg text-ink font-body antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+[dir="rtl"] body {
+  font-family: Vazirmatn, Inter, system-ui, sans-serif;
+}
+
+::selection {
+  background: rgb(134 87 255 / 0.35);
+  color: inherit;
+}
+
+/* Elegant scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--tk-ink-muted) / 0.25) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgb(var(--tk-ink-muted) / 0.25);
+  border-radius: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Focus rings — accessible and consistent */
+:where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid rgb(134 87 255 / 0.7);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@layer components {
+  .tk-glass {
+    @apply bg-surface/70 backdrop-blur-xl border border-line;
+  }
+  .tk-gradient-text {
+    background: linear-gradient(100deg, #f5f5fa 20%, #8657ff 55%, #4b9dff 85%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  [dir="rtl"] .tk-gradient-text {
+    background: linear-gradient(100deg, #f5f5fa 20%, #4b9dff 55%, #8657ff 85%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  [data-theme="light"] .tk-gradient-text {
+    background: linear-gradient(100deg, #101321 20%, #5b34c4 55%, #1e66f5 85%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .tk-hairline {
+    @apply border border-line;
+  }
+  .tk-panel {
+    @apply bg-surface/60 border border-line rounded-xl;
+  }
+}
+
+/* Reduced motion: honor the user, keep content accessible */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Reveal-on-scroll primitives (used with IntersectionObserver) */
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1), transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+[data-reveal="left"] {
+  transform: translateX(-24px);
+}
+[data-reveal="right"] {
+  transform: translateX(24px);
+}
+[data-reveal].is-revealed {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
