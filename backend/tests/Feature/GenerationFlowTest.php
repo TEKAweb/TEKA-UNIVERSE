@@ -112,7 +112,14 @@ class GenerationFlowTest extends TestCase
         $show = $this->getJson("/api/v1/generations/{$runId}", $this->bearer($this->token));
         $show->assertOk();
 
-        $this->assertSame('succeeded', $show->json('status'));
+        // If the run failed, surface the driver's error and stage feed so the
+        // CI diff shows the root cause, not just the status mismatch.
+        $this->assertSame('succeeded', $show->json('status'), 'run diagnostics: '.json_encode([
+            'status' => $show->json('status'),
+            'error' => $show->json('error'),
+            'driver' => $show->json('driver'),
+            'events' => array_map(static fn (array $e): string => $e['stage'].': '.$e['message'], $show->json('events') ?? []),
+        ], JSON_UNESCAPED_UNICODE));
         $this->assertSame('fa', $show->json('language'));
         $this->assertSame('rtl', $show->json('result_manifest.theme.dir'));
         $this->assertSame('Vazirmatn', $show->json('result_manifest.theme.fonts.display'));
