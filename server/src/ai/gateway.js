@@ -75,7 +75,13 @@ class Gateway {
   }
 
   async llmJson(stage, userPrompt, validate, { maxAttempts = 2 } = {}) {
-    if (!this.zai) this.zai = await ZAI.create();
+    if (!this.zai) {
+      try {
+        this.zai = await ZAI.create();
+      } catch (err) {
+        throw new Error("AI provider unreachable in this environment — no model gateway config found. The run was aborted honestly, never faked; credits are refunded automatically.");
+      }
+    }
     let lastError = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (this.isCanceled()) throw new Error("canceled");

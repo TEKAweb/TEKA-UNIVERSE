@@ -46,3 +46,7 @@ sandbox/
 
 # Local runtime data (real user database lives here)
 server/data/
+
+# ZCode Sites staging
+.zcode-site/
+.zcode-site.json
