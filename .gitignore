@@ -21,7 +21,8 @@ backend/storage/framework/cache/
 backend/storage/framework/sessions/
 backend/storage/framework/views/
 backend/storage/app/previews/
-backend/bootstrap/cache/
+backend/bootstrap/cache/*
+!backend/bootstrap/cache/.gitkeep
 .phpunit.result.cache
 .phpunit.cache/
 

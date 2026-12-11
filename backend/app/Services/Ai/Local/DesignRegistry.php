@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Ai;
+namespace App\Services\Ai\Local;
 
 /**
  * The single source of truth for style directions, palettes and typography
