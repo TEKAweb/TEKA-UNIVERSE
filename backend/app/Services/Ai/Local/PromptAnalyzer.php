@@ -223,6 +223,9 @@ final class PromptAnalyzer
             }
         }
 
-        return trim($brand, " \t\n\r\0\x0B.,!?;:،؛\"'“”");
+        // NOTE: PHP's trim() is byte-based — a multibyte charlist (،؛“”) would
+        // strip the leading byte of Persian letters at the string edge and
+        // produce malformed UTF-8. Use a Unicode-aware boundary strip instead.
+        return (string) preg_replace('/^[\p{Zs}\p{C}\p{P}\p{S}]+|[\p{Zs}\p{C}\p{P}\p{S}]+$/u', '', $brand);
     }
 }
