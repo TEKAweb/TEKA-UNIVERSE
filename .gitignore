@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+vendor/
+
+# Build output
+dist/
+build/
+.vite/
+
+# Environment & secrets — never commit
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Laravel / PHP
+backend/storage/*.key
+backend/storage/logs/
+backend/storage/framework/cache/
+backend/storage/framework/sessions/
+backend/storage/framework/views/
+backend/storage/app/previews/
+backend/bootstrap/cache/
+.phpunit.result.cache
+.phpunit.cache/
+
+# Logs & OS noise
+*.log
+.DS_Store
+Thumbs.db
+
+# Editor
+.idea/
+.vscode/
+*.swp
+
+# Coverage
+coverage/
+coverage.xml
+htmlcov/
+
+# Local sandbox artifacts (not part of the product)
+sandbox/
