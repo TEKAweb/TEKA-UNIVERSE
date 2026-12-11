@@ -19,7 +19,7 @@ visual studio, a motion laboratory and a source-code editor, then exported as re
 ```
 TEKA-UNIVERSE/
 ├── frontend/   React 18 + TypeScript + Vite + Tailwind CSS — the Universe client
-├── backend/    Laravel 11 REST API — auth, projects, credits, plans, AI orchestration
+├── backend/    Laravel 12 REST API — auth, projects, credits, plans, AI orchestration
 ├── docs/       Engineering blueprints (the binding contracts for both sides)
 └── .github/    CI (phpunit + vitest/build) and Dependabot
 ```

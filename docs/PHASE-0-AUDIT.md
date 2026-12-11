@@ -35,10 +35,12 @@ Date: 2026-12-11 · Auditor: TEKA UNIVERSE engineering bootstrap · Status: **Co
 - **Verdict: fully compatible.** Node 24 satisfies Vite 5/6 and TypeScript 5 requirements. All runtime deps (`react`, `react-router-dom`, `zustand`, `motion`, `gsap`, `@monaco-editor/react`, `lucide-react`) install from npm without native build steps.
 - Verification performed in-sandbox: `tsc --noEmit`, `vitest run`, `vite build`. This is our hard quality gate.
 
-### 3.2 Backend — Laravel 11 (PHP 8.2+) + REST
+### 3.2 Backend — Laravel 12 (PHP 8.2+) + REST *(updated during bootstrap — see note)*
 - **Verdict: code-complete and compatible; execution verification delegated to CI.** The sandbox lacks PHP, Composer and root access, so `php artisan` cannot run here. Per the project methodology this limitation is stated explicitly rather than hidden.
 - **Mitigation (verified path):** the repository ships a GitHub Actions workflow (`.github/workflows/ci.yml`) that provisions PHP 8.3 + Composer, installs dependencies, runs migrations against SQLite and executes the full PHPUnit feature suite on every push. CI results are checked after the bootstrap push (see `docs/ROADMAP.md`).
 - Backend code is written defensively for this situation: no exotic extensions required beyond `mbstring`, `xml`, `sqlite3`/`mysql`, `curl` (all standard in `shivammathur/setup-php`).
+
+> **Framework version decision (explicit, made after the first CI run):** the bootstrap spec said *Laravel 11*. CI proved on the real runner that every released Laravel 11 version is now blocked by Composer's security-advisory policy (the branch is end-of-life as of 2026). Rather than silencing the advisories, the backend was upgraded to **Laravel 12** (`laravel/framework ^12.0`, `laravel/tinker ^3.0`) — the same bootstrap structure, same Sanctum 4, same test surface, and still inside its security-support window. No API or code semantics changed. This note exists so the substitution is visible, not silent.
 
 ### 3.3 Database — MySQL 8
 - Production target: MySQL 8 via `DB_CONNECTION=mysql` (`.env.example` documents the full DSN set).

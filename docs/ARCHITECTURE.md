@@ -13,7 +13,7 @@ The product is a **monorepo** with two deployable units and one shared contract:
 ```
 TEKA-UNIVERSE/
 ├── frontend/            # React 18 + TypeScript + Vite SPA (the Universe client)
-├── backend/             # Laravel 11 REST API (auth, projects, credits, AI orchestration)
+├── backend/             # Laravel 12 REST API (auth, projects, credits, AI orchestration)
 ├── docs/                # Engineering blueprints (this directory)
 └── .github/workflows/   # CI: backend phpunit + frontend typecheck/test/build
 ```
@@ -27,7 +27,7 @@ TEKA-UNIVERSE/
 └───────────────▲───────────────────────────────────────┬───────────────┘
                 │ JSON /api/v1 (Bearer token)           │ demo mode (offline)
 ┌───────────────┴───────────────────────────┐   ┌─────────▼──────────────┐
-│           Laravel 11 API (backend/)       │   │  Local TS engine       │
+│           Laravel 12 API (backend/)       │   │  Local TS engine       │
 │  Auth (Sanctum) · Policies · Throttling   │   │  identical generation  │
 │  Projects · Versions · Credits ledger     │   │  contract, clearly     │
 │  Plans/Quotas · Activity log              │   │  labelled demo data    │
@@ -74,7 +74,7 @@ src/
 └── test/               # vitest suites (engine, parser, renderer)
 ```
 
-### backend/ (Laravel 11 standard layout, highlights)
+### backend/ (Laravel 12 standard layout, highlights)
 ```
 app/
 ├── Http/Controllers/Api/v1/   # Auth, Me, Projects, Versions, Generations, Credits, Plans, Notifications

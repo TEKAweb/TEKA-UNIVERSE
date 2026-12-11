@@ -1,12 +1,12 @@
 # TEKA UNIVERSE — Backend
 
-Laravel 11 REST API for TEKA UNIVERSE: auth (Sanctum Bearer), plan-aware projects with version history, a server-enforced credit ledger, and an AI orchestration pipeline that generates websites from a single prompt (with a deterministic offline `teka-local-v1` engine as the always-available driver).
+Laravel 12 REST API for TEKA UNIVERSE: auth (Sanctum Bearer), plan-aware projects with version history, a server-enforced credit ledger, and an AI orchestration pipeline that generates websites from a single prompt (with a deterministic offline `teka-local-v1` engine as the always-available driver).
 
 Product contracts live in the repo-wide docs: **[`../docs/API.md`](../docs/API.md)** is the authoritative REST contract (paths, payloads, status codes) and [`../docs/DATABASE.md`](../docs/DATABASE.md) describes the schema and integrity rules.
 
 ## Stack
 
-- PHP ^8.2, Laravel 11 (API-only: `routes/api.php`, JSON errors for every request via `EnsureJsonAccept`)
+- PHP ^8.2, Laravel 12 (API-only: `routes/api.php`, JSON errors for every request via `EnsureJsonAccept`)
 - Sanctum v4 personal access tokens (Bearer auth)
 - SQLite for local dev & tests · MySQL 8 for production (migrations are driver-portable)
 - Database queue (or `sync`), no external services required in the default configuration

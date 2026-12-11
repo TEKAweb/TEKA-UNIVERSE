@@ -6,7 +6,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Application;
 
 /**
- * Boots the Laravel 11 application for the test suite. Kept as an explicit
+ * Boots the Laravel 12 application for the test suite. Kept as an explicit
  * trait (Laravel 8-10 style) so Tests\TestCase::createApplication() is
  * deterministic and auditable.
  */

@@ -1,7 +1,7 @@
 # Security Strategy
 
 ## 1. Authentication & session
-- Laravel 11 + Sanctum **personal access tokens** (SPA Bearer flow). Tokens are revocable per device (`/auth/logout` revokes the current token).
+- Laravel 12 + Sanctum **personal access tokens** (SPA Bearer flow). Tokens are revocable per device (`/auth/logout` revokes the current token).
 - Passwords: bcrypt (cost 12), `Hash::check` on login, standard confirmation field on register.
 - Login/register throttled to 10/min/IP (`throttle:auth`); generic error messages avoid user enumeration.
 

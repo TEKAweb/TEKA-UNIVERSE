@@ -1,13 +1,13 @@
 {
     "name": "teka/universe-backend",
     "type": "project",
-    "description": "TEKA UNIVERSE — Laravel 11 REST backend (auth, projects, credits, AI orchestration).",
+    "description": "TEKA UNIVERSE — Laravel 12 REST backend (auth, projects, credits, AI orchestration).",
     "license": "proprietary",
     "require": {
         "php": "^8.2",
-        "laravel/framework": "^11.0",
+        "laravel/framework": "^12.0",
         "laravel/sanctum": "^4.0",
-        "laravel/tinker": "^2.9"
+        "laravel/tinker": "^3.0"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
