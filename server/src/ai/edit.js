@@ -310,7 +310,20 @@ function finalize(manifest) {
 
 function runLocalEdit(manifest, instruction, pageId) {
   const ops = parseLocalEdit(instruction, manifest, pageId);
-  if (!ops) {
+  if (!ops || ops.length === 0) {
+    // empty ops = the requested section already exists on every page — honest answer
+    const text = instruction.toLowerCase();
+    const wantsAdd = /\b(add|insert|create|include)\b/.test(text) || FA.add.some((w) => text.includes(w));
+    if (wantsAdd) {
+      const matched = Object.entries(SECTION_WORDS).filter(([, words]) => words.some((w) => text.includes(w))).map(([type]) => type);
+      if (matched.length) {
+        return {
+          ok: false,
+          driver: "teka-edit-local-v1",
+          error: `Nothing to add — "${matched.join(", ")}" already exists on every page. Remove it first or ask for a different section.`,
+        };
+      }
+    }
     return {
       ok: false,
       driver: "teka-edit-local-v1",

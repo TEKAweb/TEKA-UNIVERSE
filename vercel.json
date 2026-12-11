@@ -12,7 +12,8 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/preview/(.*)", "destination": "/api" },
-    { "source": "/((?!api/|preview/).*)", "destination": "/index.html" }
+    { "source": "/p/(.*)", "destination": "/api" },
+    { "source": "/((?!api/|preview/|p/).*)", "destination": "/index.html" }
   ],
   "headers": [
     {
