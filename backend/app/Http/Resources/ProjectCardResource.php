@@ -5,7 +5,7 @@ namespace App\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-final class ProjectCardResource extends JsonResource
+class ProjectCardResource extends JsonResource
 {
     /**
      * @return array<string, mixed>
