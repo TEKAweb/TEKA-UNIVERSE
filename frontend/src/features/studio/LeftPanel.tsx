@@ -1,0 +1,306 @@
+import { useState, type ReactNode } from "react";
+import {
+  ChevronDown, ChevronUp, Copy, FileText, Image as ImageIcon, MoreVertical,
+  Pencil, Plus, Trash2,
+} from "lucide-react";
+import { BLOCK_LIBRARY, blockMeta, findPage, type BlockType } from "@/lib/manifest";
+import { useEditor } from "@/stores/editor";
+import { toast } from "@/stores/toast";
+import { Button } from "@/components/ui/Button";
+import { Input, Label } from "@/components/ui/Input";
+import { Badge, EmptyState } from "@/components/ui/primitives";
+import { ConfirmDialog, Modal } from "@/components/ui/Modal";
+import { DropdownMenu } from "@/components/ui/DropdownMenu";
+import { Tabs } from "@/components/ui/Tabs";
+import { cn } from "@/lib/utils";
+import { shortId, type PushLog } from "./shared";
+
+type PanelTab = "pages" | "layers" | "components" | "assets";
+
+const STRUCTURE_TYPES: BlockType[] = ["nav", "footer"];
+
+function RowAction({
+  icon, label, onClick, disabled, danger,
+}: {
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={(e) => { e.stopPropagation(); onClick(); }}
+      className={cn(
+        "grid size-6 place-items-center rounded text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink",
+        danger && "hover:text-danger",
+        disabled && "pointer-events-none opacity-30",
+      )}
+    >
+      {icon}
+    </button>
+  );
+}
+
+export default function LeftPanel({ onLog }: { onLog: PushLog }) {
+  const manifest = useEditor((s) => s.manifest);
+  const activePageId = useEditor((s) => s.activePageId);
+  const selectedId = useEditor((s) => s.selectedId);
+
+  const [tab, setTab] = useState<PanelTab>("pages");
+  const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null);
+  const [newPageOpen, setNewPageOpen] = useState(false);
+  const [newPageName, setNewPageName] = useState("");
+  const [deletePageId, setDeletePageId] = useState<string | null>(null);
+
+  if (!manifest || !activePageId) return <aside className="w-64 shrink-0 border-e border-line bg-bg-2/40" />;
+
+  const page = findPage(manifest, activePageId);
+  const store = useEditor.getState();
+
+  const addBlock = (type: BlockType) => {
+    store.addBlock(type);
+    const st = useEditor.getState();
+    const target = st.manifest && st.activePageId ? findPage(st.manifest, st.activePageId) : undefined;
+    const added = !!target && target.blocks.some((b) => b.id === st.selectedId);
+    const label = blockMeta(type)?.label ?? type;
+    if (added) {
+      toast("success", "Block added", label);
+      onLog(`add ${type}`, "success");
+    } else {
+      toast("info", "Already on this page", `${label} appears once per page.`);
+    }
+  };
+
+  const tabs = [
+    { id: "pages" as const, label: "Pages", badge: manifest.pages.length },
+    { id: "layers" as const, label: "Layers", badge: page?.blocks.length ?? 0 },
+    { id: "components" as const, label: "Blocks" },
+    { id: "assets" as const, label: "Assets", badge: manifest.assets.length },
+  ];
+
+  return (
+    <aside className="flex w-64 shrink-0 flex-col border-e border-line bg-bg-2/40">
+      <div className="border-b border-line px-2 py-1.5">
+        <Tabs compact tabs={tabs} active={tab} onChange={(id) => setTab(id as PanelTab)} />
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {tab === "pages" ? (
+          <div className="space-y-1.5">
+            {manifest.pages.map((p) => (
+              <div
+                key={p.id}
+                className={cn(
+                  "group flex h-12 items-center gap-1.5 rounded-lg px-2 transition-colors",
+                  p.id === activePageId ? "bg-violet/15 text-ink" : "text-ink-muted hover:bg-surface-2/60",
+                )}
+              >
+                <button className="min-w-0 flex-1 text-start" onClick={() => store.setActivePage(p.id)}>
+                  <span className="flex items-center gap-1.5 truncate text-xs font-medium">
+                    <FileText className="size-3.5 shrink-0" />
+                    <span className="truncate">{p.name}</span>
+                  </span>
+                  <span className="block truncate ps-5 text-2xs text-ink-muted">{p.path} · {p.blocks.length} blocks</span>
+                </button>
+                <div className={cn(p.id === activePageId ? "" : "opacity-0 group-hover:opacity-100")}>
+                  <DropdownMenu
+                    align="end"
+                    trigger={({ toggle }) => (
+                      <button type="button" onClick={toggle} aria-label={`Actions for page ${p.name}`} className="grid size-6 place-items-center rounded text-ink-muted hover:text-ink">
+                        <MoreVertical className="size-3.5" />
+                      </button>
+                    )}
+                    items={[
+                      { label: "Rename", icon: <Pencil className="size-3.5" />, onSelect: () => setRenameTarget({ id: p.id, name: p.name }) },
+                      ...(manifest.pages.length > 1
+                        ? [{
+                            label: "Delete page",
+                            icon: <Trash2 className="size-3.5" />,
+                            tone: "danger" as const,
+                            separatorBefore: true,
+                            onSelect: () => setDeletePageId(p.id),
+                          }]
+                        : []),
+                    ]}
+                  />
+                </div>
+              </div>
+            ))}
+            <Button variant="outline" size="sm" className="w-full" icon={<Plus className="size-3.5" />} onClick={() => { setNewPageName(""); setNewPageOpen(true); }}>
+              New page
+            </Button>
+          </div>
+        ) : null}
+
+        {tab === "layers" ? (
+          page && page.blocks.length > 0 ? (
+            <div className="space-y-1">
+              {page.blocks.map((b, idx) => {
+                const selected = b.id === selectedId;
+                return (
+                  <div
+                    key={b.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => store.select(b.id)}
+                    onKeyDown={(e) => { if (e.key === "Enter") store.select(b.id); }}
+                    className={cn(
+                      "group flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2 transition-colors",
+                      selected ? "bg-surface-2 text-ink outline outline-1 outline-violet" : "text-ink-muted hover:bg-surface-2/60 hover:text-ink",
+                    )}
+                  >
+                    <span className="w-4 text-2xs font-mono text-ink-muted/60">{idx + 1}</span>
+                    <span className="min-w-0 flex-1 truncate text-xs">{blockMeta(b.type)?.label ?? b.type}</span>
+                    <span className="hidden font-mono text-2xs text-ink-muted/60 sm:block">{shortId(b.id)}</span>
+                    <div className="hidden items-center group-hover:flex">
+                      <RowAction icon={<ChevronUp className="size-3.5" />} label="Move up" disabled={idx === 0} onClick={() => store.nudgeBlock(b.id, -1)} />
+                      <RowAction icon={<ChevronDown className="size-3.5" />} label="Move down" disabled={idx === page.blocks.length - 1} onClick={() => store.nudgeBlock(b.id, 1)} />
+                      <RowAction icon={<Copy className="size-3.5" />} label="Duplicate" onClick={() => store.duplicateBlock(b.id)} />
+                      <RowAction icon={<Trash2 className="size-3.5" />} label="Delete" danger onClick={() => store.removeBlock(b.id)} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="px-2 py-6 text-center text-xs text-ink-muted">No blocks on this page yet — add one from the Blocks tab.</p>
+          )
+        ) : null}
+
+        {tab === "components" ? (
+          <div className="space-y-3">
+            {[
+              { title: "Structure", types: BLOCK_LIBRARY.filter((b) => STRUCTURE_TYPES.includes(b.type)) },
+              { title: "Sections", types: BLOCK_LIBRARY.filter((b) => !STRUCTURE_TYPES.includes(b.type)) },
+            ].map((group) => (
+              <div key={group.title}>
+                <p className="px-1 pb-1.5 text-2xs font-semibold uppercase tracking-wider text-ink-muted">{group.title}</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {group.types.map((t) => (
+                    <button
+                      key={t.type}
+                      type="button"
+                      onClick={() => addBlock(t.type)}
+                      className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2/40 px-2 text-xs text-ink-muted transition-colors hover:border-violet/50 hover:text-ink"
+                    >
+                      <Plus className="size-3 shrink-0" />
+                      <span className="truncate">{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {tab === "assets" ? (
+          manifest.assets.length === 0 ? (
+            <EmptyState
+              icon={<ImageIcon className="size-5" />}
+              title="No assets"
+              description="This project has no uploaded assets yet."
+            />
+          ) : (
+            <div className="space-y-1.5">
+              {manifest.assets.map((a) => (
+                <div key={a.id} className="flex items-center gap-2 rounded-lg border border-line bg-surface-2/40 px-2 py-2">
+                  {a.kind === "image" ? (
+                    <img src={a.dataUrl} alt={a.name} className="size-8 rounded-md border border-line object-cover" />
+                  ) : (
+                    <span className="grid size-8 place-items-center rounded-md border border-line"><ImageIcon className="size-4" /></span>
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-xs">{a.name}</span>
+                  <Badge tone="neutral">{a.kind}</Badge>
+                </div>
+              ))}
+            </div>
+          )
+        ) : null}
+      </div>
+
+      {tab === "assets" ? (
+        <p className="border-t border-line px-3 py-2.5 text-2xs leading-relaxed text-ink-muted">
+          Asset uploads arrive with the v2 pipeline (docs/ROADMAP.md) — existing assets are listed read-only here.
+        </p>
+      ) : null}
+
+      <Modal
+        open={renameTarget !== null}
+        onClose={() => setRenameTarget(null)}
+        title="Rename page"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setRenameTarget(null)}>Cancel</Button>
+            <Button
+              onClick={() => {
+                if (!renameTarget) return;
+                const name = renameTarget.name.trim();
+                if (!name) return;
+                store.renamePage(renameTarget.id, name);
+                toast("success", "Page renamed", name);
+                onLog(`rename page to "${name}"`, "success");
+                setRenameTarget(null);
+              }}
+            >
+              Rename
+            </Button>
+          </>
+        }
+      >
+        <Label>Page name</Label>
+        <Input
+          autoFocus
+          value={renameTarget?.name ?? ""}
+          onChange={(e) => setRenameTarget((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
+        />
+      </Modal>
+
+      <Modal
+        open={newPageOpen}
+        onClose={() => setNewPageOpen(false)}
+        title="New page"
+        description="Pages start with a nav and footer — everything else is yours to compose."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setNewPageOpen(false)}>Cancel</Button>
+            <Button
+              onClick={() => {
+                const name = newPageName.trim();
+                if (!name) return;
+                store.addPage(name);
+                toast("success", "Page added", name);
+                onLog(`add page ${name}`, "success");
+                setNewPageOpen(false);
+              }}
+            >
+              Create page
+            </Button>
+          </>
+        }
+      >
+        <Label>Page name</Label>
+        <Input autoFocus value={newPageName} onChange={(e) => setNewPageName(e.target.value)} placeholder="Pricing" />
+      </Modal>
+
+      <ConfirmDialog
+        open={deletePageId !== null}
+        onClose={() => setDeletePageId(null)}
+        onConfirm={() => {
+          if (!deletePageId) return;
+          const target = manifest.pages.find((p) => p.id === deletePageId);
+          store.removePage(deletePageId);
+          toast("info", "Page removed", target ? `${target.name} deleted — undo with Ctrl+Z.` : undefined);
+          onLog(`remove page ${target?.name ?? deletePageId}`, "warn");
+        }}
+        title="Delete this page?"
+        description="The page and its blocks are removed from the manifest. You can undo immediately."
+        confirmLabel="Delete page"
+      />
+    </aside>
+  );
+}
