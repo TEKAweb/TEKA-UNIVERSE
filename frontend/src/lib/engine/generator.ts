@@ -44,11 +44,11 @@ export interface Intent {
 
 /* ─────────────────────────── stage 1+2: intent & requirements ─────────────────────────── */
 
-function detectLanguage(prompt: string): "en" | "fa" {
+export function detectLanguage(prompt: string): "en" | "fa" {
   return /[\u0600-\u06FF]/.test(prompt) ? "fa" : "en";
 }
 
-function detectIndustry(prompt: string, fa: boolean): Industry {
+export function detectIndustry(prompt: string, fa: boolean): Industry {
   const lower = prompt.toLowerCase();
   let best: Industry = "saas";
   let bestHits = 0;
@@ -59,7 +59,7 @@ function detectIndustry(prompt: string, fa: boolean): Industry {
   return best;
 }
 
-function detectDirection(prompt: string, explicit?: StyleDirection | null): StyleDirection {
+export function detectDirection(prompt: string, explicit?: StyleDirection | null): StyleDirection {
   if (explicit) return explicit;
   const lower = prompt.toLowerCase();
   for (const dir of Object.keys(STYLE_KEYWORDS) as StyleDirection[]) {
@@ -68,7 +68,7 @@ function detectDirection(prompt: string, explicit?: StyleDirection | null): Styl
   return "futuristic";
 }
 
-function detectBrand(prompt: string, fa: boolean): string {
+export function detectBrand(prompt: string, fa: boolean): string {
   const quoted = prompt.match(/["«“]([^"»”]{2,40})["»”]/);
   if (quoted) return quoted[1]!.trim();
   const named = prompt.match(/\b(?:called|named|for)\s+([A-Za-z\u0600-\u06FF][\w\u0600-\u06FF-]{1,24})/i);
@@ -114,7 +114,7 @@ function buildTheme(direction: StyleDirection, language: "en" | "fa", paletteOve
 
 /* ─────────────────────────── stage 5: components (copywriting) ─────────────────────────── */
 
-const COPY_EN: Record<Industry, { hero: [string, string]; features: [string, string][]; stats: [string, string][]; testimonial: [string, string, string]; cta: [string, string] }> = {
+export const COPY_EN: Record<Industry, { hero: [string, string]; features: [string, string][]; stats: [string, string][]; testimonial: [string, string, string]; cta: [string, string] }> = {
   saas: { hero: ["Ship your product at the speed of thought", "One workspace to plan, build and launch — without the busywork."], features: [["Instant setup", "From zero to production in minutes, not sprints."], ["Team workflows", "Roles, reviews and handoffs that stay out of the way."], ["Insightful analytics", "Decisions backed by live product telemetry."]], stats: [["12k+", "teams on board"], ["99.98%", "uptime"], ["4.9/5", "customer rating"]], testimonial: ["We replaced four tools with this in a week.", "Sara M.", "Head of Product"], cta: ["Start building today", "Free plan, no credit card required."] },
   restaurant: { hero: ["Flavour worth gathering around", "Seasonal plates, slow evenings and a room that feels like home."], features: [["Seasonal menu", "Local ingredients, written weekly by the chef."], ["Private dining", "A room for celebrations of every size."], ["Reserve in seconds", "Tables confirmed instantly, online."]], stats: [["4.8★", "guest rating"], ["27", "seasonal dishes"], ["12 yrs", "of service"]], testimonial: ["The tasting menu is the best in the city.", "Dana K.", "Food critic"], cta: ["Book a table", "Walk-ins always welcome."] },
   portfolio: { hero: ["Work that speaks before I do", "Selected projects across brand, product and web — crafted with intent."], features: [["Brand systems", "Identities that scale from favicon to billboard."], ["Product design", "Interfaces measured by clarity, not decoration."], ["Creative direction", "Concepts that give teams a spine."]], stats: [["48", "shipped projects"], ["9", "industries"], ["6", "awards"]], testimonial: ["Sharp thinking, sharper execution.", "M. Rahimi", "Founder"], cta: ["Start a project", "Currently booking for next quarter."] },
@@ -129,7 +129,7 @@ const COPY_EN: Record<Industry, { hero: [string, string]; features: [string, str
   personal: { hero: ["Hi, I'm glad you stopped by", "A small corner for my work, notes and experiments."], features: [["Now", "What I'm currently building."], ["Writing", "Essays on craft and focus."], ["Talks", "Slides and recordings."]], stats: [["8", "years shipping"], ["60+", "essays"], ["∞", "curiosity"]], testimonial: ["One of the clearest writers online.", "K. Azad", "Reader"], cta: ["Say hello", "My inbox is open."] },
 };
 
-const COPY_FA: Record<Industry, { hero: [string, string]; features: [string, string][]; stats: [string, string][]; testimonial: [string, string, string]; cta: [string, string] }> = {
+export const COPY_FA: Record<Industry, { hero: [string, string]; features: [string, string][]; stats: [string, string][]; testimonial: [string, string, string]; cta: [string, string] }> = {
   saas: { hero: ["محصولت را با سرعت فکر منتشر کن", "یک فضای کاری برای برنامه‌ریزی، ساخت و عرضه — بدون کار اضافه."], features: [["راه‌اندازی آنی", "از صفر تا تولید در چند دقیقه، نه چند فصل."], ["گردش کار تیمی", "نقش‌ها و بازبینی‌هایی که مانع نمی‌شوند."], ["تحلیل لحظه‌ای", "تصمیم‌ها بر اساس داده واقعی محصول."]], stats: [["+۱۲هزار", "تیم فعال"], ["۹۹.۹۸٪", "پایداری سرویس"], ["۴.۹ از ۵", "رضایت کاربران"]], testimonial: ["در یک هفته چهار ابزار را با این جایگزین کردیم.", "سارا م.", "مدیر محصول"], cta: ["همین حالا بساز", "بدون نیاز به کارت بانکی."] },
   restaurant: { hero: ["طعمی که دورش جمع می‌شوند", "بشقاب‌های فصلی، شب‌های آرام و فضایی که شبیه خانه است."], features: [["منوی فصلی", "مواد تازه محلی، هر هفته به قلم سرآشپز."], ["شب اختصاصی", "فضایی برای جشن‌های هر اندازه."], ["رزرو آنی", "میز شما همان لحظه تأیید می‌شود."]], stats: [["۴.۸", "امتیاز مهمانان"], ["۲۷", "بشقاب فصلی"], ["۱۲ سال", "سابقه میزبانی"]], testimonial: ["بهترین منوی تست شهر همین‌جاست.", "دانا ک.", "منتقد غذا"], cta: ["رزرو میز", "پذیرایی از مهمان بدون رزرو."] },
   portfolio: { hero: ["کارهایی که قبل از حرف‌ها حرف می‌زنند", "مجموعه‌ای از پروژه‌های برند، محصول و وب — با قصد و نیت ساخته شده."], features: [["سیستم برند", "هویتی که از فاوآیکون تا بیلبورد مقیاس می‌پذیرد."], ["طراحی محصول", "رابط‌هایی با معیار وضوح، نه تزئین."], ["کارگردانی خلاق", "ایده‌هایی که ستون فقرات تیم می‌شوند."]], stats: [["۴۸", "پروژه منتشرشده"], ["۹", "صنعت"], ["۶", "جایزه"]], testimonial: ["فکر تیز، اجرای تیزتر.", "م. رحیمی", "بنیان‌گذار"], cta: ["شروع پروژه", "ثبت سفارش برای فصل بعد باز است."] },

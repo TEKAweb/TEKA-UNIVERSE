@@ -1,6 +1,31 @@
 import { useEffect, useRef } from "react";
 
 /**
+ * Spotlight hover — feeds --mx/--my CSS vars so .tk-spotlight can paint a
+ * soft violet glow that follows the pointer (pure presentation, no state).
+ */
+export function useSpotlight<T extends HTMLElement = HTMLDivElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (matchMedia("(pointer: coarse)").matches) return;
+    let raf = 0;
+    const onMove = (e: PointerEvent) => {
+      const rect = el.getBoundingClientRect();
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+        el.style.setProperty("--my", `${e.clientY - rect.top}px`);
+      });
+    };
+    el.addEventListener("pointermove", onMove);
+    return () => { el.removeEventListener("pointermove", onMove); cancelAnimationFrame(raf); };
+  }, []);
+  return ref;
+}
+
+/**
  * Scroll reveal — adds .is-revealed when the element enters the viewport.
  * Staggered via --reveal-delay. Auto-degraded by prefers-reduced-motion (CSS).
  */

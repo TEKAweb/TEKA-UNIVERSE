@@ -101,6 +101,63 @@ body {
   .tk-panel {
     @apply bg-surface/60 border border-line rounded-xl;
   }
+  /* luxury glass — gradient hairline that catches light on the top edge */
+  .tk-lux-glass {
+    position: relative;
+    background: linear-gradient(180deg, rgb(var(--tk-surface) / 0.78), rgb(var(--tk-surface) / 0.55));
+    backdrop-filter: blur(20px);
+    border-radius: 20px;
+  }
+  .tk-lux-glass::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(180deg, rgb(134 87 255 / 0.45), rgb(75 157 255 / 0.12) 45%, rgb(167 162 188 / 0.10));
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+  [data-theme="light"] .tk-lux-glass::before {
+    background: linear-gradient(180deg, rgb(91 52 196 / 0.35), rgb(30 102 245 / 0.10) 45%, rgb(16 19 33 / 0.08));
+  }
+  /* mouse-tracked spotlight — set --mx/--my on pointermove (useSpotlight) */
+  .tk-spotlight {
+    position: relative;
+    overflow: hidden;
+  }
+  .tk-spotlight::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgb(134 87 255 / 0.14), transparent 65%);
+    opacity: 0;
+    transition: opacity 0.45s ease;
+    pointer-events: none;
+  }
+  .tk-spotlight:hover::after {
+    opacity: 1;
+  }
+  /* cinematic gradient hairline for headers */
+  .tk-hairline-glow {
+    position: relative;
+  }
+  .tk-hairline-glow::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgb(134 87 255 / 0.5), rgb(75 157 255 / 0.5), transparent);
+    pointer-events: none;
+  }
+  [dir="rtl"] .tk-hairline-glow::after {
+    background: linear-gradient(270deg, transparent, rgb(134 87 255 / 0.5), rgb(75 157 255 / 0.5), transparent);
+  }
 }
 
 /* Reduced motion: honor the user, keep content accessible */
@@ -112,6 +169,123 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Cinematic atmosphere — aurora depth + film grain, full app
+   ───────────────────────────────────────────────────────────── */
+@media (min-width: 768px) {
+  body::before {
+    content: "";
+    position: fixed;
+    inset: -20%;
+    z-index: -2;
+    background:
+      radial-gradient(38rem 38rem at 12% 8%, rgb(134 87 255 / 0.075), transparent 60%),
+      radial-gradient(34rem 34rem at 88% 20%, rgb(75 157 255 / 0.06), transparent 60%),
+      radial-gradient(40rem 40rem at 50% 110%, rgb(134 87 255 / 0.05), transparent 62%);
+    animation: aurora-drift 26s ease-in-out infinite;
+    pointer-events: none;
+  }
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.4'/%3E%3C/svg%3E");
+    opacity: 0.032;
+    pointer-events: none;
+    mix-blend-mode: overlay;
+  }
+  [data-theme="light"] body::after {
+    mix-blend-mode: multiply;
+    opacity: 0.022;
+  }
+}
+@keyframes aurora-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(1.5%, -2%, 0) scale(1.04); }
+  66% { transform: translate3d(-1.5%, 1.5%, 0) scale(0.98); }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Boot sequence — the film-title entrance (BootScreen.tsx)
+   ───────────────────────────────────────────────────────────── */
+@keyframes teka-draw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes boot-star-twinkle {
+  0%, 100% { opacity: 0.15; transform: scale(0.8); }
+  50% { opacity: 0.9; transform: scale(1.15); }
+}
+@keyframes boot-orbit-spin {
+  from { transform: rotate(0deg) scale(1); }
+  to { transform: rotate(360deg) scale(1); }
+}
+@keyframes boot-satellite-orbit {
+  from { transform: rotate(0deg) translateX(88px) rotate(0deg); }
+  to { transform: rotate(360deg) translateX(88px) rotate(-360deg); }
+}
+@keyframes boot-breathe {
+  0%, 100% { opacity: 0.8; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+@keyframes boot-word-reveal {
+  from { opacity: 0; letter-spacing: 0.9em; filter: blur(6px); }
+  to { opacity: 1; filter: blur(0); }
+}
+@keyframes boot-fade-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes boot-caption-slide {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.teka-mark path,
+.teka-mark line {
+  vector-effect: non-scaling-stroke;
+}
+.boot-star {
+  animation: boot-star-twinkle 3.2s ease-in-out infinite;
+}
+.boot-orbit {
+  animation: boot-orbit-spin 9s linear infinite;
+}
+.boot-satellite {
+  animation: boot-satellite-orbit 9s linear infinite;
+  top: calc(50% - 3px);
+  left: calc(50% - 3px);
+  margin: 0;
+}
+.boot-breathe {
+  animation: boot-breathe 7s ease-in-out infinite;
+}
+.boot-wordmark {
+  animation: boot-word-reveal 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.boot-delay-1 { animation-delay: 0.55s; }
+.boot-delay-2 { animation-delay: 1s; }
+.boot-delay-3 { animation-delay: 1.3s; }
+.boot-fade {
+  animation: boot-fade-in 0.9s ease both;
+}
+.boot-caption {
+  animation: boot-caption-slide 0.3s ease both;
+}
+.boot-progress-glow {
+  box-shadow: 0 0 12px rgb(134 87 255 / 0.7), 0 0 4px rgb(75 157 255 / 0.6);
+}
+.boot-exit {
+  opacity: 0;
+  transform: scale(1.05);
+  filter: blur(10px);
+  transition: opacity 0.42s cubic-bezier(0.4, 0, 1, 1), transform 0.42s cubic-bezier(0.4, 0, 1, 1), filter 0.42s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-star, .boot-orbit, .boot-satellite, .boot-breathe, .boot-wordmark, .boot-fade, .boot-caption {
+    animation: none !important;
   }
 }
 

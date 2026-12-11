@@ -9,6 +9,7 @@ import { useAuth } from "@/stores/auth";
 import { CommandPalette } from "./CommandPalette";
 import { Button } from "@/components/ui/Button";
 import { Badge, Kbd, RingProgress } from "@/components/ui/primitives";
+import { TekaMark } from "@/components/BootScreen";
 import { useHotkey } from "@/hooks";
 import { applyTheme } from "@/design-system/tokens";
 import { cn, initials } from "@/lib/utils";
@@ -84,9 +85,11 @@ export function AppShell() {
   const Sidebar = (
     <aside className="flex h-full w-60 flex-col border-e border-line bg-bg-2/60">
       <div className="flex h-16 items-center gap-3 border-b border-line px-5">
-        <NavLink to="/" className="flex items-center gap-2.5 font-display text-sm font-bold tracking-wide">
-          <span className="grid size-7 place-items-center rounded-lg bg-gradient-to-br from-violet to-cyber text-white text-xs">T</span>
-          TEKA UNIVERSE
+        <NavLink to="/" className="group flex items-center gap-2.5 font-display text-sm font-bold tracking-wide">
+          <span className="transition-transform duration-300 group-hover:scale-110">
+            <TekaMark size={26} glow={false} id="sidebar" />
+          </span>
+          <span className="tk-gradient-text">TEKA UNIVERSE</span>
         </NavLink>
         <button className="ms-auto lg:hidden text-ink-muted" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar"><X className="size-4" /></button>
       </div>
@@ -140,7 +143,7 @@ export function AppShell() {
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="relative flex h-16 shrink-0 items-center gap-3 border-b border-line bg-bg/70 backdrop-blur-xl px-4 lg:px-6">
+        <header className="tk-hairline-glow relative flex h-16 shrink-0 items-center gap-3 border-b border-line bg-bg/70 backdrop-blur-xl px-4 lg:px-6">
           <button className="lg:hidden text-ink-muted" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar"><Menu className="size-5" /></button>
           <button
             onClick={() => setPaletteOpen(true)}

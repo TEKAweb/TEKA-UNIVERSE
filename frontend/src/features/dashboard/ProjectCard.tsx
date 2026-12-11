@@ -11,6 +11,7 @@ import { toast } from "@/stores/toast";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/primitives";
+import { useSpotlight } from "@/hooks";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import type { MenuItem } from "@/components/ui/DropdownMenu";
 import { ConfirmDialog, Modal } from "@/components/ui/Modal";
@@ -31,6 +32,7 @@ interface Props {
 
 export function ProjectCard({ project, index, onMutated }: Props) {
   const navigate = useNavigate();
+  const spotlightRef = useSpotlight<HTMLDivElement>();
   const locale = useAuth((s) => s.user?.locale ?? "en");
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -89,12 +91,13 @@ export function ProjectCard({ project, index, onMutated }: Props) {
   return (
     <>
       <div
+        ref={spotlightRef}
         onClick={(e) => {
           if ((e.target as HTMLElement).closest("[data-card-menu]")) return;
           navigate(`/studio/${project.id}`);
         }}
         className={cn(
-          "group animate-rise-in cursor-pointer overflow-hidden rounded-xl border border-line bg-surface/70 transition-all duration-200 ease-standard hover:-translate-y-1 hover:border-violet/40 hover:shadow-e3",
+          "group tk-spotlight animate-rise-in cursor-pointer overflow-hidden rounded-xl border border-line bg-surface/70 transition-all duration-200 ease-standard hover:-translate-y-1 hover:border-violet/40 hover:shadow-e3",
           busy && "pointer-events-none opacity-60",
         )}
         style={{ animationDelay: `${index * 40}ms` }}

@@ -1,0 +1,26 @@
+{
+  "name": "teka-universe",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "install:all": "npm install --no-audit --no-fund && npm install --prefix frontend --no-audit --no-fund && npm install --prefix server --no-audit --no-fund",
+    "bundle:shared": "npm run bundle:shared --prefix server",
+    "build:frontend": "npm run build --prefix frontend",
+    "build:server": "npm run bundle:shared --prefix server",
+    "build:all": "npm run bundle:shared --prefix server && npm run build --prefix frontend",
+    "start": "npm start --prefix server",
+    "test": "npm test --prefix server && npm test --prefix frontend"
+  },
+  "dependencies": {
+    "bcryptjs": "2.4.3",
+    "express": "4.21.2",
+    "z-ai-web-dev-sdk": "0.0.18"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2"
+  }
+}

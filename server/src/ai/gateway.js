@@ -18,6 +18,7 @@ import {
   FONT_PAIRS, OPTIONAL_BLOCKS,
 } from "../../dist/shared.mjs";
 import { contrastRatio, detectScript, extractJson, nowIso } from "../util.js";
+import { runLocalPipeline } from "./local.js";
 
 const STAGE_KEYS = [
   "intent", "requirements", "page_plan", "design_system", "components",
@@ -79,7 +80,9 @@ class Gateway {
       try {
         this.zai = await ZAI.create();
       } catch (err) {
-        throw new Error("AI provider unreachable in this environment — no model gateway config found. The run was aborted honestly, never faked; credits are refunded automatically.");
+        const unreachable = new Error("AI provider unreachable in this environment — no model gateway config found.");
+        unreachable.providerUnreachable = true;
+        throw unreachable;
       }
     }
     let lastError = null;
@@ -305,6 +308,22 @@ class Gateway {
       this.event("run", `run succeeded in ${((Date.now() - t0) / 1000).toFixed(1)}s — driver ${driver}, ${this.tokensIn} in / ${this.tokensOut} out tokens`, "info");
       return { ok: true };
     } catch (err) {
+      /* honest degradation: with no model gateway configured, the deterministic
+         local engine runs the very same ten stages for real instead of failing. */
+      if (err?.providerUnreachable) {
+        this.stages = STAGE_KEYS.map((key) => ({ key, status: "pending", ms: 0 }));
+        this.db.prepare("UPDATE generation_runs SET stages = ? WHERE id = ?")
+          .run(JSON.stringify(this.stages), this.runId);
+        const local = await runLocalPipeline({
+          db: this.db, runId: this.runId, prompt: this.prompt,
+          styleDirection: this.styleDirection, language: this.language, mode: this.mode,
+          isCanceled: () => this.isCanceled(),
+          markStage: (key, status, ms) => this.markStage(key, status, ms),
+          event: (stage, message, level, payload) => this.event(stage, message, level, payload),
+        });
+        if (local.ok) return { ok: true, driver: "teka-local-v1" };
+        err = new Error(local.error ?? "local pipeline failed");
+      }
       const canceled = this.isCanceled();
       const message = String(err?.message ?? err).slice(0, 500);
       if (!canceled) {

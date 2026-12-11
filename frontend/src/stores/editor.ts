@@ -45,6 +45,7 @@ interface EditorState {
   updateProps: (id: string, patch: Record<string, unknown>) => void;
   updateStyles: (id: string, patch: Record<string, unknown>) => void;
   setBlockAnimation: (id: string, preset: string | undefined, params?: Record<string, number | string>) => void;
+  replaceManifest: (next: Manifest, label: string) => void;
   addPage: (name: string) => void;
   renamePage: (pageId: string, name: string) => void;
   removePage: (pageId: string) => void;
@@ -225,6 +226,22 @@ export const useEditor = create<EditorState>((set, get) => {
           }
         },
       );
+    },
+
+    /** Full-manifest replacement (AI Copilot apply) — undoable like every other command. */
+    replaceManifest: (next, label) => {
+      const { manifest, past } = get();
+      if (!manifest) return;
+      const snapshot = clone(manifest);
+      const cloned = clone(next);
+      set({
+        manifest: cloned,
+        dirty: true,
+        selectedId: null,
+        activePageId: cloned.pages[0]?.id ?? null,
+        past: [...past.slice(-49), { label, do: () => set({ manifest: cloned, dirty: true }), undo: () => set({ manifest: snapshot, dirty: true }) }],
+        future: [],
+      });
     },
 
     addPage: (name) => {

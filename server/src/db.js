@@ -10,7 +10,10 @@ import { fileURLToPath } from "node:url";
 import { nowIso, newId, newToken, sha256 } from "./util.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dataDir = process.env.TEKA_DATA_DIR ?? join(here, "..", "data");
+/* On serverless (Vercel) only /tmp is writable — the database lives there for
+   the lifetime of the instance. Long-running hosts keep it in ./data. */
+const dataDir = process.env.TEKA_DATA_DIR
+  ?? (process.env.VERCEL === "1" ? "/tmp/teka-data" : join(here, "..", "data"));
 mkdirSync(dataDir, { recursive: true });
 
 export const db = new DatabaseSync(join(dataDir, "teka.db"));

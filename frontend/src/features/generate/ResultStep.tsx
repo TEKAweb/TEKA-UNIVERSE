@@ -97,6 +97,11 @@ export function ResultStep({ run, onDiscard }: Props) {
           <h2 className="font-display text-lg font-semibold">Result</h2>
           {run.driver ? <Badge tone="violet" className="font-mono">{run.driver}</Badge> : null}
         </div>
+        {run.driver === "teka-local-v1" ? (
+          <p className="rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-2xs leading-relaxed text-ink-muted">
+            Built by the deterministic local engine (no model gateway configured here) — every stage still ran for real: planning, copywriting, codegen, validation, compile.
+          </p>
+        ) : null}
 
         <div className="flex items-center justify-between rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-xs">
           <span className="flex items-center gap-1.5 text-ink-muted"><Coins className="size-3.5" aria-hidden /> Credits spent</span>

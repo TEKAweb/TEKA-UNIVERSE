@@ -1,7 +1,7 @@
 import { useState, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  ArrowLeft, Code2, Download, History, Monitor, Pencil, Play, Redo2,
+  ArrowLeft, Bot, Code2, Download, History, Monitor, Pencil, Play, Redo2,
   Save, Smartphone, Tablet, Undo2,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -20,6 +20,8 @@ interface TopBarProps {
   frameRef: RefObject<HTMLIFrameElement>;
   codeOpen: boolean;
   onToggleCode: () => void;
+  copilotOpen: boolean;
+  onToggleCopilot: () => void;
   onLog: PushLog;
   saving: boolean;
   onSave: () => void;
@@ -31,7 +33,7 @@ const DEVICES: { kind: DeviceKind; label: string; Icon: typeof Monitor }[] = [
   { kind: "mobile", label: "Mobile", Icon: Smartphone },
 ];
 
-export default function TopBar({ frameRef, codeOpen, onToggleCode, onLog, saving, onSave }: TopBarProps) {
+export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, onToggleCopilot, onLog, saving, onSave }: TopBarProps) {
   const navigate = useNavigate();
   const projectId = useEditor((s) => s.projectId);
   const projectName = useEditor((s) => s.projectName);
@@ -243,6 +245,15 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, onLog, saving
 
         <Button variant="ghost" size="sm" onClick={exportPage} icon={<Download className="size-3.5" />}>
           <span className="hidden lg:inline">Export</span>
+        </Button>
+        <Button
+          variant={copilotOpen ? "subtle" : "ghost"}
+          size="sm"
+          onClick={onToggleCopilot}
+          icon={<Bot className="size-3.5" />}
+          aria-pressed={copilotOpen}
+        >
+          <span className="hidden lg:inline">Copilot</span>
         </Button>
         <Button
           variant={codeOpen ? "subtle" : "ghost"}
