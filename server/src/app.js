@@ -19,6 +19,7 @@ import { previewRoutes } from "./preview.js";
 import { cloudRoutes, publicCloudRoutes } from "./cloud.js";
 import { aiRoutes } from "./ai-routes.js";
 import { marketplaceRoutes } from "./marketplace.js";
+import { starGateRoutes } from "./stargate.js";
 import { allPlans } from "./db.js";
 import { nowIso } from "./util.js";
 import { recoverOrphans, startQueueWorker, pokeQueue } from "./queue.js";
@@ -60,6 +61,7 @@ api.use((req, res, next) => {
 });
 api.use("/auth", authRoutes());
 api.use("/me", meRoutes());
+api.use("/me", starGateRoutes());
 api.use("/plans", planRoutes());
 api.use("/credits", creditRoutes());
 api.use("/projects", projectRoutes());

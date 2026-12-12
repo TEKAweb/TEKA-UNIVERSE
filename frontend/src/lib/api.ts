@@ -8,7 +8,7 @@ import type {
   AppNotification, AuthPayload, CreditTransaction, GenerationRun, MePayload,
   Paginated, Plan, ProjectCard, ProjectFull, ProjectVersion, StatsPayload, User, Wallet, ApiErrorShape,
   AiEditResult, AgentRun, CriticApplyResult, CriticReport, PublishRecord, PublishResult,
-  MarketplaceTemplate,
+  MarketplaceTemplate, StarGate, StarVerifyResult,
 } from "./types";
 import type { Manifest } from "./manifest";
 import { createEmptyManifest } from "./manifest";
@@ -120,6 +120,14 @@ export const api = {
   async changePlan(): Promise<never> {
     // honest endpoint: backend returns 501 until payment integration
     return request("/me/subscription", { method: "POST", body: JSON.stringify({ plan_code: "pro" }) }, 10000);
+  },
+
+  /* GitHub Star Gate — free plan unlocks once the repository star is verified */
+  async starGate(): Promise<StarGate> {
+    return request<StarGate>("/me/github-star");
+  },
+  async verifyStar(username: string): Promise<StarVerifyResult> {
+    return request<StarVerifyResult>("/me/github-star/verify", { method: "POST", body: JSON.stringify({ username }) }, 12000);
   },
 
   /* credits */

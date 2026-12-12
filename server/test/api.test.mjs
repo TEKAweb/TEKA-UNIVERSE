@@ -23,7 +23,11 @@ let server;
 
 before(async () => {
   server = spawn(process.execPath, [join(root, "src", "index.js")], {
-    env: { ...process.env, PORT: String(PORT), TEKA_DATA_DIR: scratch, TEKA_STATIC_DIR: join(root, "does-not-exist") },
+    env: {
+      ...process.env, PORT: String(PORT), TEKA_DATA_DIR: scratch,
+      TEKA_STATIC_DIR: join(root, "does-not-exist"),
+      TEKA_STAR_FIXTURE: "starred", // star-gate fixture — the suite unlocks Ada through the real route
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   server.stderr.on("data", (d) => process.stderr.write(`[server] ${d}`));
@@ -60,7 +64,7 @@ async function api(path, { method = "GET", token, body } = {}) {
 }
 
 describe("auth", () => {
-  test("register → 201 with user + token + signup bonus + first allowance", async () => {
+  test("register → 201, Free plan pending star, zero credits until the star is verified", async () => {
     const r = await api("/auth/register", { method: "POST", body: { name: "Ada Test", email: "ada@test.dev", password: "supersecret1", password_confirmation: "supersecret1" } });
     assert.equal(r.status, 201);
     assert.ok(r.body.token?.length >= 32);
@@ -68,9 +72,34 @@ describe("auth", () => {
     const me = await api("/auth/me", { token: r.body.token });
     assert.equal(me.status, 200);
     assert.equal(me.body.subscription.plan.code, "free");
-    assert.equal(me.body.wallet.balance, 150 + 200); // signup bonus + first monthly allowance
+    assert.equal(me.body.subscription.status, "pending_star"); // GitHub Star Gate — no credits yet
+    assert.equal(me.body.wallet.balance, 0);
+    const gate = await api("/me/github-star", { token: r.body.token });
+    assert.equal(gate.status, 200);
+    assert.equal(gate.body.required, true);
+    assert.equal(gate.body.verified, false);
+    assert.equal(gate.body.repo, "TEKAweb/TEKA-UNIVERSE");
     globalThis.adaToken = r.body.token;
     globalThis.adaId = r.body.user.id;
+  });
+
+  test("star verify unlocks the Free plan exactly once (bonus + allowance on the ledger)", async () => {
+    const bad = await api("/me/github-star/verify", { method: "POST", token: globalThis.adaToken, body: { username: "not a username!" } });
+    assert.equal(bad.status, 422);
+    const r = await api("/me/github-star/verify", { method: "POST", token: globalThis.adaToken, body: { username: "ada-test" } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.verified, true);
+    assert.equal(r.body.newly_unlocked, true);
+    assert.equal(r.body.credits_granted, 350); // 150 signup bonus + 200 first allowance
+    assert.equal(r.body.wallet.balance, 350);
+    assert.equal(r.body.subscription.status, "active");
+    const me = await api("/auth/me", { token: globalThis.adaToken });
+    assert.equal(me.body.wallet.balance, 350);
+    const gate = await api("/me/github-star", { token: globalThis.adaToken });
+    assert.equal(gate.body.required, false);
+    assert.equal(gate.body.verified, true);
+    assert.equal(gate.body.username, "ada-test");
+    globalThis.adaToken = globalThis.adaToken;
   });
 
   test("register validation: weak password + bad email → 422 with field errors", async () => {
@@ -229,6 +258,10 @@ describe("generations (credits + honesty without model)", () => {
   });
 
   test("402 when balance is below the cost — refunded ledger rows exist", async () => {
+    // unlock Mallory through the real star route first (fixture answers "starred")
+    const unlock = await api("/me/github-star/verify", { method: "POST", token: globalThis.malloryToken, body: { username: "mallory-dev" } });
+    assert.equal(unlock.status, 200);
+    assert.equal(unlock.body.newly_unlocked, true);
     // drain the wallet through the real ledger (unit-level, same rules as the API)
     const { db } = await import(join(root, "src", "db.js"));
     const { grantCredits } = await import(join(root, "src", "db.js"));

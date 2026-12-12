@@ -34,6 +34,8 @@
 
 **5 · Ship** — **TEKA Cloud**: one click runs real build diagnostics (every page must compile), publishes to a public URL, keeps a published-version history and rolls back in one tap. Export standalone HTML, share a CSP-hardened preview, import from Figma.
 
+**★ One star to start** — The Free plan unlocks the moment you star [TEKAweb/TEKA-UNIVERSE](https://github.com/TEKAweb/TEKA-UNIVERSE): sign up, star the repo, enter your GitHub handle, and the server verifies it **live against the GitHub API** — 200 monthly credits + a 150 welcome bonus land on your wallet exactly once. No OAuth needed, nothing simulated; if GitHub can't answer, the gate says so and tries again.
+
 <br>
 
 <p align="center">
@@ -118,11 +120,11 @@ npm start        # → http://localhost:3000
 ```
 
 ```bash
-npm test                    # 65 server + 27 frontend tests, no AI cost
+npm test                    # 79 server + 27 frontend tests, no AI cost
 RUN_AI_TESTS=1 npm test     # + one real end-to-end AI run (spends 25 credits)
 ```
 
-Free plan: **3 projects · 200 monthly credits + 150 signup bonus.**
+Free plan: **3 projects · 200 monthly credits + 150 bonus — unlocked with one GitHub star** on [TEKAweb/TEKA-UNIVERSE](https://github.com/TEKAweb/TEKA-UNIVERSE) (verified live against the GitHub API). Accounts created before the gate keep their credits.
 
 Deployment options: `TEKA_LOCAL_ONLY=1` pins every engine to the deterministic local path (fully offline, honestly labeled). `TEKA_DATA_DIR` points the SQLite file at a persistent volume. `TEKA_TRUST_PROXY` tunes proxy trust — never blindly enabled.
 

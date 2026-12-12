@@ -1,0 +1,161 @@
+/**
+ * TEKA UNIVERSE — GitHub Star Gate (v1.3).
+ *
+ * The Free plan is unlocked by starring the public repository. Verification is
+ * a real upstream call — `GET https://api.github.com/users/{user}/starred/{repo}`
+ * answers 204 when that account is starring the repo and 404 otherwise. One
+ * request per verification; results are cached briefly so retries and shared
+ * IPs do not burn the rate budget. `GITHUB_TOKEN` (server-side env only, never
+ * exposed to clients) raises the api.github.com budget from 60/hr to 5000/hr.
+ *
+ * Honesty rules:
+ *  - A failed upstream check is reported as such (502), never as "not starred".
+ *  - Username-based verification cannot prove the star belongs to *this*
+ *    account (someone else's GitHub handle who starred after signup passes the
+ *    check) — the documented upgrade path is GitHub OAuth, see SECURITY.md.
+ *  - Tests inject a checker via __setStarChecker; production always hits GitHub.
+ */
+
+import { Router } from "express";
+import rateLimit from "./ratelimit.js";
+import { authenticate } from "./auth.js";
+import { isStarLocked, unlockFreePlan, userRow, userShape, walletShape, subscriptionShape, refreshAllowance } from "./db.js";
+
+export const STAR_REPO = process.env.TEKA_STAR_REPO ?? "TEKAweb/TEKA-UNIVERSE";
+const STAR_REPO_URL = `https://github.com/${STAR_REPO}`;
+const GITHUB_USER_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$/;
+const CACHE_TTL_MS = 60_000;
+const UPSTREAM_TIMEOUT_MS = 8000;
+
+/* short-lived result cache — absorbs double-clicks and retry storms */
+const cache = new Map(); // lowercased username → { starred, at }
+let upstreamChecker = defaultChecker;
+
+/** Production checker — a single real call to api.github.com.
+ *  TEKA_STAR_FIXTURE (starred | not_starred | unreachable) replaces the
+ *  upstream call with a canned verdict — a test-only seam; production never
+ *  sets it, and the default path is always the real GitHub API. */
+async function defaultChecker(username) {
+  const fixture = process.env.TEKA_STAR_FIXTURE;
+  if (fixture) return { verdict: fixture };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}/starred/${STAR_REPO}`, {
+      method: "GET",
+      signal: controller.signal,
+      headers: {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "TEKA-UNIVERSE/star-gate",
+        ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+      },
+    });
+  } catch {
+    return { verdict: "unreachable" };
+  } finally {
+    clearTimeout(timer);
+  }
+  if (res.status === 204) return { verdict: "starred" };
+  if (res.status === 404) return { verdict: "not_starred" };
+  // 403 = rate limited / blocked, 5xx = GitHub trouble — honest upstream failure
+  return { verdict: "unreachable", status: res.status };
+}
+
+/** Test seam only — never used in production paths. */
+export function __setStarChecker(fn) {
+  upstreamChecker = fn ?? defaultChecker;
+}
+
+async function checkStar(username) {
+  const key = username.toLowerCase();
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+    return hit.verdict === "starred" ? { verdict: "starred", cached: true } : { verdict: hit.verdict, cached: true };
+  }
+  const out = await upstreamChecker(username);
+  if (out.verdict === "starred" || out.verdict === "not_starred") {
+    cache.set(key, { verdict: out.verdict, at: Date.now() });
+  }
+  return out;
+}
+
+export function starGateRoutes() {
+  const r = Router();
+  r.use(authenticate);
+
+  /** Current gate status — drives the dashboard banner and settings card. */
+  r.get("/github-star", rateLimit("general"), (req, res) => {
+    const user = userRow(req.user.id);
+    const locked = isStarLocked(req.user.id);
+    res.json({
+      repo: STAR_REPO,
+      repo_url: STAR_REPO_URL,
+      required: locked,
+      verified: !locked,
+      username: user?.github_username ?? null,
+      verified_at: user?.github_star_verified_at ?? null,
+    });
+  });
+
+  /** Verify a GitHub username against the repository's stargazers. */
+  r.post("/github-star/verify", rateLimit("star"), async (req, res) => {
+    const username = String(req.body?.username ?? "").trim();
+    if (!GITHUB_USER_RE.test(username)) {
+      return res.status(422).json({
+        message: "That does not look like a GitHub username (letters, digits and single hyphens, max 39 characters).",
+        code: "validation_failed",
+        errors: { username: ["invalid github username"] },
+      });
+    }
+
+    const user = userRow(req.user.id);
+    if (!isStarLocked(req.user.id)) {
+      // already active — report state honestly, grant nothing twice
+      return res.json({
+        verified: true, newly_unlocked: false, already_unlocked: true,
+        credits_granted: 0, username: user?.github_username ?? username,
+        wallet: walletShape(req.user.id), subscription: subscriptionShape(req.user.id),
+      });
+    }
+
+    const out = await checkStar(username);
+    if (out.verdict === "unreachable") {
+      return res.status(502).json({
+        message: "GitHub did not answer the star check (rate limit or outage) — nothing was decided. Try again in a minute.",
+        code: "github_unreachable",
+      });
+    }
+    if (out.verdict !== "starred") {
+      return res.status(403).json({
+        message: `GitHub says the account “${username}” is not starring ${STAR_REPO} (yet). Star the repository, then verify again — the check runs against GitHub, nothing is simulated.`,
+        code: "star_not_found",
+      });
+    }
+
+    const result = unlockFreePlan(req.user.id, { username });
+    refreshAllowance(req.user.id);
+    res.json({
+      verified: true,
+      newly_unlocked: result.unlocked,
+      already_unlocked: Boolean(result.already_unlocked),
+      credits_granted: result.granted,
+      username,
+      wallet: walletShape(req.user.id),
+      subscription: subscriptionShape(req.user.id),
+      user: userShape(userRow(req.user.id)),
+    });
+  });
+
+  return r;
+}
+
+/** Gate middleware — 403 with an actionable code when the account owes its star. */
+export function requireUnlocked(req, res, next) {
+  if (!isStarLocked(req.user.id)) return next();
+  res.status(403).json({
+    message: `Your Free plan is one star away: star ${STAR_REPO} on GitHub and verify to unlock AI generation and your credits.`,
+    code: "star_gate_locked",
+    unlock: { repo: STAR_REPO, repo_url: STAR_REPO_URL, endpoint: "/me/github-star/verify" },
+  });
+}

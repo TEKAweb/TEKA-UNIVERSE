@@ -13,6 +13,7 @@ import { newId, newToken, nowIso, slugify } from "./util.js";
 import { runShape, paginate } from "./resources.js";
 import { planQuota } from "./projects.js";
 import { enqueueGeneration, stageVisionReference } from "./queue.js";
+import { requireUnlocked } from "./stargate.js";
 
 const MODES = Object.keys(CREDIT_COSTS);
 const STAGES = [
@@ -31,7 +32,7 @@ export function generationRoutes() {
     res.json(paginate(rows, req));
   });
 
-  r.post("/", rateLimit("generation"), (req, res) => {
+  r.post("/", rateLimit("generation"), requireUnlocked, (req, res) => {
     const body = req.body ?? {};
     const mode = MODES.includes(body.mode) ? body.mode : null;
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";

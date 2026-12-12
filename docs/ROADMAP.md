@@ -46,6 +46,12 @@ Discipline: every phase has explicit gates. Status is honest — nothing is mark
 - **Engine fix** — About-page composition no longer reuses block ids across pages (duplicate-id manifests were rejected downstream).
 - **Honesty pass** — the landing studio illustration is labeled “concept preview — the real studio is inside the app” instead of “live canvas”.
 
+## Shipped in the v1.3 upgrade (2026-12-12)
+
+- **GitHub Star Gate** — the Free plan unlocks with a verified star on `TEKAweb/TEKA-UNIVERSE`. New accounts start `pending_star` with a zero wallet; the signup bonus (150) + first monthly allowance (200) are granted exactly once the moment the server-side check against `api.github.com` confirms the star (`GET /users/{user}/starred/{repo}`). Upstream failures answer honest 502 — nothing is decided on a timeout, and no path fakes a star.
+- **Honest gating, not a silent wall** — credit-consuming routes (`POST /generations`, AI edit, Figma import) answer `403 star_gate_locked` with the repo URL; the dashboard banner, Settings → Subscription card, and the Generate wizard all render the gold Star Gate card (star button → username → verify → animated unlock). Existing accounts are grandfathered (`status: active`).
+- **Abuse controls** — star verification is rate limited (5/min per IP, durable store), usernames validated against the GitHub grammar, results cached 60s to protect the api.github.com budget; `GITHUB_TOKEN` (server env only) raises it to 5000/hr. Tests exercise every branch through the real routes via a `TEKA_STAR_FIXTURE` seam (test-only; production always performs the real call).
+
 ## Upcoming work (ordered)
 
 1. **Playwright E2E** — auth → generate → edit → publish golden path across devices.

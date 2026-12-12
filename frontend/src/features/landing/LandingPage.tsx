@@ -1,8 +1,8 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Check, ChevronDown, History, Languages, MousePointerClick, Move, Palette as PaletteIcon,
-  Play, Sparkles, SquareCode,
+  Check, ChevronDown, Github, History, Languages, MousePointerClick, Move, Palette as PaletteIcon,
+  Play, Sparkles, SquareCode, Star,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -196,6 +196,7 @@ interface Tier {
   projects: number;
   features: string[];
   highlight?: boolean;
+  star?: boolean;
 }
 
 const TIERS: ReadonlyArray<Tier> = [
@@ -204,6 +205,7 @@ const TIERS: ReadonlyArray<Tier> = [
     credits: 200,
     projects: 3,
     features: ["pricing.f6", "pricing.f1", "pricing.f2", "pricing.f7"],
+    star: true, // the Free plan unlocks with a verified GitHub star — enforced server-side
   },
   {
     name: "Pro",
@@ -783,6 +785,26 @@ function PricingSection({ tr, lang }: SectionProps) {
                   </li>
                 ))}
               </ul>
+
+              {tier.star ? (
+                <a
+                  href="https://github.com/TEKAweb/TEKA-UNIVERSE"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group relative block overflow-hidden rounded-xl border border-gold/40 bg-gradient-to-br from-gold/10 to-transparent p-3.5 transition-colors hover:border-gold/70"
+                >
+                  <span className="pointer-events-none absolute -right-6 -top-8 size-24 rounded-full bg-gold/15 blur-2xl transition-opacity group-hover:opacity-100" aria-hidden />
+                  <span className="relative flex items-center gap-2 text-xs font-semibold text-gold">
+                    <Star className="size-3.5 fill-gold/50" aria-hidden />
+                    {tr("pricing.starCta")}
+                    <Github className="size-3.5 opacity-70" aria-hidden />
+                  </span>
+                  <span className="relative mt-1.5 block text-2xs leading-relaxed text-ink-muted">
+                    {tr("pricing.starNote")}
+                  </span>
+                </a>
+              ) : null}
+
               <Button
                 variant={tier.highlight ? "primary" : "outline"}
                 className="w-full"

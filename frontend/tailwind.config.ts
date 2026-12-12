@@ -78,6 +78,8 @@ export default {
         marquee: { from: { transform: "translateX(0)" }, to: { transform: "translateX(-50%)" } },
         "float-soft": { "0%, 100%": { transform: "translateY(0)" }, "50%": { transform: "translateY(-8px)" } },
         "gold-pulse": { "0%, 100%": { opacity: "0.45" }, "50%": { opacity: "1" } },
+        "ping-slow": { "0%": { transform: "scale(1)", opacity: "0.8" }, "75%, 100%": { transform: "scale(1.9)", opacity: "0" } },
+        "star-burst": { "0%": { transform: "scale(0.4) rotate(-24deg)", opacity: "0" }, "60%": { transform: "scale(1.15) rotate(6deg)", opacity: "1" }, "100%": { transform: "scale(1) rotate(0deg)", opacity: "1" } },
       },
       animation: {
         "fade-in": "fade-in .3s cubic-bezier(0.2,0.8,0.2,1) both",
@@ -88,6 +90,8 @@ export default {
         marquee: "marquee 28s linear infinite",
         "float-soft": "float-soft 7s ease-in-out infinite",
         "gold-pulse": "gold-pulse 2.6s ease-in-out infinite",
+        "ping-slow": "ping-slow 1.8s cubic-bezier(0, 0, 0.2, 1) infinite",
+        "star-burst": "star-burst .6s cubic-bezier(0.34, 1.56, 0.64, 1) both",
       },
     },
   },

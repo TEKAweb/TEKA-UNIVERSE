@@ -12,6 +12,8 @@ export interface User {
   avatar_color: string;
   is_admin: boolean;
   created_at: string;
+  github_username: string | null;
+  github_star_verified_at: string | null;
 }
 
 export interface Wallet {
@@ -33,10 +35,31 @@ export interface Plan {
 }
 
 export interface Subscription {
-  status: "active" | "pending_payment" | "canceled" | "past_due";
+  status: "active" | "pending_star" | "pending_payment" | "canceled" | "past_due";
   current_period_start: string | null;
   current_period_end: string | null;
   plan: Plan;
+}
+
+/** GitHub Star Gate status (GET /me/github-star). */
+export interface StarGate {
+  repo: string;
+  repo_url: string;
+  required: boolean;
+  verified: boolean;
+  username: string | null;
+  verified_at: string | null;
+}
+
+export interface StarVerifyResult {
+  verified: boolean;
+  newly_unlocked?: boolean;
+  already_unlocked?: boolean;
+  credits_granted?: number;
+  username: string;
+  wallet: Wallet;
+  subscription: Subscription;
+  user?: User;
 }
 
 export interface CreditTransaction {

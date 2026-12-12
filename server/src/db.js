@@ -208,6 +208,13 @@ CREATE INDEX IF NOT EXISTS idx_publish_project ON publishes(project_id, created_
 /* TEKA Cloud — per-publish build diagnostics (spec §8); must run after CREATE TABLE */
 addColumnIfMissing("publishes", "diagnostics", "diagnostics TEXT");
 
+/* GitHub Star Gate (v1.3) — the Free plan unlocks once the user stars the
+   public repository. Verification state lives on the user row; the ledger
+   rows record what the unlock granted. Existing accounts (status 'active')
+   are grandfathered — only accounts created after this ship see the gate. */
+addColumnIfMissing("users", "github_username", "github_username TEXT");
+addColumnIfMissing("users", "github_star_verified_at", "github_star_verified_at TEXT");
+
 /* ── plans seed (server-enforced, mirrors backend/config/teka.php) ── */
 const PLANS = [
   {
@@ -283,6 +290,8 @@ export function userShape(row) {
   return {
     id: row.id, name: row.name, email: row.email, locale: row.locale, theme: row.theme,
     avatar_color: row.avatar_color, is_admin: Boolean(row.is_admin), created_at: row.created_at,
+    github_username: row.github_username ?? null,
+    github_star_verified_at: row.github_star_verified_at ?? null,
   };
 }
 
@@ -302,7 +311,10 @@ export function subscriptionShape(userId) {
   };
 }
 
-/** Creates the full account bundle: user + wallet + subscription + signup bonus ledger rows. */
+/** Creates the full account bundle: user + wallet + subscription.
+ *  v1.3 — new accounts start on the Free plan in `pending_star` state: the
+ *  signup bonus and monthly allowance are granted by unlockFreePlan() once
+ *  the GitHub star is verified. Accounts created before v1.3 keep 'active'. */
 export function createAccount({ name, email, passwordHash }) {
   const id = newId("u");
   const now = nowIso();
@@ -311,14 +323,42 @@ export function createAccount({ name, email, passwordHash }) {
     db.prepare(
       "INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
     ).run(id, name, email, passwordHash, now);
-    db.prepare("INSERT INTO subscriptions (user_id, status, plan_code, current_period_start) VALUES (?, 'active', 'free', ?)").run(id, now);
+    db.prepare("INSERT INTO subscriptions (user_id, status, plan_code, current_period_start) VALUES (?, 'pending_star', 'free', ?)").run(id, now);
     db.prepare("INSERT INTO wallets (user_id, balance, monthly_allowance, allowance_reset_at) VALUES (?, 0, ?, ?)").run(id, getPlan("free").credits_monthly, resetAt);
-    grantCredits(id, SIGNUP_BONUS, "signup_bonus", null);
-    grantCredits(id, getPlan("free").credits_monthly, "monthly_allowance", { plan: "free" });
     pushNotification(id, "welcome", "Welcome to TEKA UNIVERSE",
-      "Describe a website in the Generate studio and watch real AI build it — every run is verifiable, nothing is simulated.");
+      "One step before liftoff: star the TEKA UNIVERSE repository on GitHub — your Free plan (200 credits/month + 150 bonus) unlocks the moment the star is verified.");
   });
   return id;
+}
+
+/** GitHub Star Gate unlock — grants the Free plan's credits exactly once.
+ *  Idempotent: calling it for an already-active account grants nothing and
+ *  reports `already_unlocked`. Caller passes the verified GitHub username. */
+export function unlockFreePlan(userId, { username }) {
+  return withTransaction(() => {
+    const sub = db.prepare("SELECT * FROM subscriptions WHERE user_id = ?").get(userId);
+    if (!sub) return { unlocked: false, granted: 0 };
+    if (sub.status !== "pending_star") return { unlocked: false, granted: 0, already_unlocked: true };
+    const now = nowIso();
+    const resetAt = new Date(Date.now() + ALLOWANCE_RESET_DAYS * 86400_000).toISOString().slice(0, 10);
+    db.prepare("UPDATE subscriptions SET status = 'active' WHERE user_id = ?").run(userId);
+    db.prepare("UPDATE users SET github_username = ?, github_star_verified_at = ? WHERE id = ?").run(username, now, userId);
+    db.prepare("UPDATE wallets SET monthly_allowance = ?, allowance_reset_at = ? WHERE user_id = ?").run(getPlan("free").credits_monthly, resetAt, userId);
+    /* grantCredits returns the running balance, not the amount — count explicitly */
+    const granted = SIGNUP_BONUS + getPlan("free").credits_monthly;
+    grantCredits(userId, SIGNUP_BONUS, "signup_bonus", { via: "github_star" });
+    grantCredits(userId, getPlan("free").credits_monthly, "monthly_allowance", { plan: "free", via: "github_star" });
+    pushNotification(userId, "star_unlock", "Free plan unlocked — welcome aboard",
+      "Your GitHub star was verified. 200 monthly credits + the 150 signup bonus are on your wallet. Describe your first website in the Generate studio.");
+    pushActivity(userId, "star_gate.unlocked", "github_repo", "TEKAweb/TEKA-UNIVERSE", { username });
+    return { unlocked: true, granted };
+  });
+}
+
+/** True when the account still owes the GitHub star before Free-plan usage. */
+export function isStarLocked(userId) {
+  const sub = db.prepare("SELECT status FROM subscriptions WHERE user_id = ?").get(userId);
+  return sub?.status === "pending_star";
 }
 
 /** Grants credits inside a ledger row. Caller must be inside a transaction or accept autocommit. */
@@ -378,8 +418,10 @@ export function tokenUser(rawToken) {
   return row ?? null;
 }
 
-/** Grants the monthly allowance when the reset date has passed (real ledger row). */
+/** Grants the monthly allowance when the reset date has passed (real ledger row).
+ *  Star-locked accounts stay at zero — the allowance arrives via unlockFreePlan(). */
 export function refreshAllowance(userId) {
+  if (isStarLocked(userId)) return;
   const w = db.prepare("SELECT * FROM wallets WHERE user_id = ?").get(userId);
   if (!w?.allowance_reset_at) return;
   if (w.allowance_reset_at > nowIso().slice(0, 10)) return;

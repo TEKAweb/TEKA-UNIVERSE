@@ -15,7 +15,7 @@
 import { db } from "./db.js";
 
 const WINDOW_MS = 60_000;
-const LIMITS = { general: 240, auth: 15, generation: 10 };
+const LIMITS = { general: 240, auth: 15, generation: 10, star: 5 };
 
 /* durable counter table (created alongside the core schema; safe to re-create) */
 db.exec(`

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Check, Coins, Layers, X } from "lucide-react";
+import { AlertTriangle, Check, Coins, Layers, Lock, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { Plan, Subscription } from "@/lib/types";
 import { useAuth } from "@/stores/auth";
@@ -7,10 +7,12 @@ import { toast } from "@/stores/toast";
 import { Button } from "@/components/ui/Button";
 import { Badge, Card, Skeleton } from "@/components/ui/primitives";
 import { cn, formatNumber } from "@/lib/utils";
+import { StarGateCard } from "./StarGateCard";
 import { prettyReason } from "./shared";
 
-const STATUS_META: Record<Subscription["status"], { tone: "success" | "warning" | "danger"; label: string }> = {
+const STATUS_META: Record<Subscription["status"], { tone: "success" | "warning" | "danger" | "gold"; label: string }> = {
   active: { tone: "success", label: "Active" },
+  pending_star: { tone: "gold", label: "Awaiting GitHub star" },
   pending_payment: { tone: "warning", label: "Pending payment" },
   canceled: { tone: "danger", label: "Canceled" },
   past_due: { tone: "danger", label: "Past due" },
@@ -43,6 +45,12 @@ function CurrentPlanCard({ subscription }: { subscription: Subscription | null }
           <Layers className="size-3.5" aria-hidden />
           {formatNumber(subscription.plan.max_projects)} projects max
         </span>
+        {subscription.status === "pending_star" ? (
+          <span className="flex items-center gap-1.5 text-gold">
+            <Lock className="size-3.5" aria-hidden />
+            unlocks with a GitHub star
+          </span>
+        ) : null}
       </div>
     </Card>
   );
@@ -90,6 +98,8 @@ export function SubscriptionSection() {
   return (
     <div className="space-y-4">
       <CurrentPlanCard subscription={subscription} />
+
+      {subscription?.status === "pending_star" ? <StarGateCard /> : null}
 
       <div className="flex items-center gap-2">
         <p className="text-xs font-medium text-ink-muted">Available plans</p>
@@ -162,7 +172,13 @@ export function SubscriptionSection() {
                 </ul>
 
                 {current ? (
-                  <Button variant="subtle" className="mt-4 w-full" disabled>Current plan</Button>
+                  plan.code === "free" && subscription?.status === "pending_star" ? (
+                    <Button variant="subtle" className="mt-4 w-full border-gold/40 text-gold" disabled>
+                      <Lock className="size-3.5" aria-hidden /> Locked — verify your star above
+                    </Button>
+                  ) : (
+                    <Button variant="subtle" className="mt-4 w-full" disabled>Current plan</Button>
+                  )
                 ) : (
                   <Button
                     variant="outline"

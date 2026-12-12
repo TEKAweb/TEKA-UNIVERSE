@@ -2,15 +2,24 @@
 
 Base URL: `/api/v1` (same-origin in production; proxied in dev) · Auth: `Authorization: Bearer <token>` · All responses JSON, snake_case. Errors: `{ "message": string, "errors"?: {field: [..]}, "code": string }`.
 
-Runtime: **Node 24 (`server/`)** serves this contract live (the Laravel `backend/` mirrors it for PHP stacks). Rate limiting (shared SQLite store): general 240/min, auth 15/min, generation 10/min — headers `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After` on 429.
+Runtime: **Node 24 (`server/`)** serves this contract live (the Laravel `backend/` mirrors it for PHP stacks). Rate limiting (shared SQLite store): general 240/min, auth 15/min, generation 10/min, star-gate 5/min — headers `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After` on 429.
 
 ## Auth
 | Method | Path | Body | Success | Notes |
 | --- | --- | --- | --- | --- |
-| POST | `/auth/register` | `name, email, password, password_confirmation` | 201 `{user, token}` | grants signup bonus credits, creates wallet+subscription(free) |
+| POST | `/auth/register` | `name, email, password, password_confirmation` | 201 `{user, token}` | creates wallet + subscription(free) in `pending_star` — the GitHub Star Gate must be cleared before credits are granted |
 | POST | `/auth/login` | `email, password` | 200 `{user, token}` | |
 | POST | `/auth/logout` | — | 200 | revokes current token (hash deleted) |
 | GET | `/auth/me` | — | 200 `{user, wallet, subscription, plan}` | 401 when token invalid |
+
+## GitHub Star Gate (v1.3)
+The Free plan unlocks when the user stars `TEKAweb/TEKA-UNIVERSE`. Accounts created before the gate keep `active` (grandfathered).
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/me/github-star` | `{repo, repo_url, required, verified, username, verified_at}` — drives the dashboard banner, settings card and wizard gate |
+| POST | `/me/github-star/verify` | `{username}` → performs a **real** check against `api.github.com` (`GET /users/{user}/starred/{repo}`). 200 `{verified, newly_unlocked, credits_granted, wallet, subscription}` and grants bonus+allowance exactly once · 403 `{code:"star_not_found"}` when GitHub reports no star · 502 `{code:"github_unreachable"}` when the upstream check fails (nothing decided) · 422 invalid username · rate limit 5/min |
+
+When locked (`subscription.status = "pending_star"`), credit-consuming actions answer **403 `{code:"star_gate_locked", unlock:{repo, repo_url}}`**: `POST /generations`, `POST /ai/projects/:id/edit`, `POST /ai/import/figma`.
 
 ## Profile & stats
 | GET | `/me` | → `{user}` | |
@@ -45,7 +54,7 @@ Runtime: **Node 24 (`server/`)** serves this contract live (the Laravel `backend
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/generations` | user's runs, newest first |
-| POST | `/generations` | `{mode, prompt, style_direction?, language?, reference_image?}` → **402** when credits insufficient; else 201 `{run}` (status `queued`, credits reserved). The worker claims and executes; a restart closes orphaned runs and refunds automatically |
+| POST | `/generations` | `{mode, prompt, style_direction?, language?, reference_image?}` → **403** `star_gate_locked` while the Free plan is star-locked, **402** when credits insufficient; else 201 `{run}` (status `queued`, credits reserved). The worker claims and executes; a restart closes orphaned runs and refunds automatically |
 | GET | `/generations/{id}` | `{run}` incl. `stages`, `events[]`, `result_manifest` when `succeeded` |
 | POST | `/generations/{id}/cancel` | only while `queued/running`; queued cancel refunds immediately |
 | POST | `/generations/{id}/accept` | `{name, category?}` → creates project from result manifest (quota enforced) |

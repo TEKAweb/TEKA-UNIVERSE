@@ -11,6 +11,7 @@ import { BriefStep } from "./BriefStep";
 import { ResultStep } from "./ResultStep";
 import { StageList } from "./StageList";
 import { initialStages, mergeStages, MODE_COSTS, type Panel, type StageUi } from "./pipeline";
+import { StarGateCard } from "@/features/settings/StarGateCard";
 
 type Step = "brief" | "pipeline" | "result";
 
@@ -18,6 +19,7 @@ const STEP_LABELS: Step[] = ["brief", "pipeline", "result"];
 
 export default function GeneratePage() {
   const { user, wallet } = useAuth();
+  const subscription = useAuth((s) => s.subscription);
   const [step, setStep] = useState<Step>("brief");
   const [prompt, setPrompt] = useState("");
   const [genMode, setGenMode] = useState<GenerationMode>("prompt_to_website");
@@ -128,6 +130,14 @@ export default function GeneratePage() {
     } catch (e) {
       if (cancelledRef.current) return;
       if (e instanceof ApiError) {
+        if (e.code === "star_gate_locked") {
+          setPanel({
+            kind: "star",
+            title: "The Free plan is one star away",
+            message: e.message,
+          });
+          return;
+        }
         if (e.status === 402) {
           setPanel({
             kind: "credits",
@@ -197,6 +207,7 @@ export default function GeneratePage() {
           styleDirection={styleDir}
           onStyleDirectionChange={setStyleDir}
           balance={balance}
+          starLocked={subscription?.status === "pending_star"}
           onRun={handleRun}
         />
       ) : null}
@@ -224,23 +235,39 @@ export default function GeneratePage() {
           </div>
           <StageList stages={stages} />
           {panel ? (
-            <div
-              className={cn(
-                "mt-4 rounded-xl border p-4",
-                panel.kind === "error" ? "border-danger/40 bg-danger/10" : "border-warning/40 bg-warning/10",
-              )}
-            >
-              <p className={cn("flex items-center gap-2 text-sm font-medium", panel.kind === "error" ? "text-danger" : "text-warning")}>
-                <AlertTriangle className="size-4 shrink-0" aria-hidden />
-                {panel.title}
-              </p>
-              <p className="mt-1.5 text-xs text-ink-muted">{panel.message}</p>
-              <div className="mt-3">
-                <Button variant="outline" size="sm" icon={<ArrowLeft className="size-3.5" />} onClick={backToBrief}>
-                  Back to brief
-                </Button>
+            panel.kind === "star" ? (
+              <div className="mt-4">
+                <p className="flex items-center gap-2 text-sm font-medium text-gold">
+                  <Sparkles className="size-4 shrink-0" aria-hidden />
+                  {panel.title}
+                </p>
+                <p className="mt-1.5 mb-3 text-xs text-ink-muted">{panel.message}</p>
+                <StarGateCard compact />
+                <div className="mt-3">
+                  <Button variant="outline" size="sm" icon={<ArrowLeft className="size-3.5" />} onClick={backToBrief}>
+                    Back to brief
+                  </Button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div
+                className={cn(
+                  "mt-4 rounded-xl border p-4",
+                  panel.kind === "error" ? "border-danger/40 bg-danger/10" : "border-warning/40 bg-warning/10",
+                )}
+              >
+                <p className={cn("flex items-center gap-2 text-sm font-medium", panel.kind === "error" ? "text-danger" : "text-warning")}>
+                  <AlertTriangle className="size-4 shrink-0" aria-hidden />
+                  {panel.title}
+                </p>
+                <p className="mt-1.5 text-xs text-ink-muted">{panel.message}</p>
+                <div className="mt-3">
+                  <Button variant="outline" size="sm" icon={<ArrowLeft className="size-3.5" />} onClick={backToBrief}>
+                    Back to brief
+                  </Button>
+                </div>
+              </div>
+            )
           ) : null}
         </Card>
       ) : null}

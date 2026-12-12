@@ -13,6 +13,7 @@ import { ActivityList } from "./ActivityList";
 import { NewProjectModal } from "./NewProjectModal";
 import { ProjectCard } from "./ProjectCard";
 import { StatsRow } from "./StatsRow";
+import { StarGateCard } from "@/features/settings/StarGateCard";
 
 const CATEGORIES = ["all", "website", "landing", "portfolio", "shop", "dashboard", "blog", "other"] as const;
 const STATUSES = ["all", "draft", "published", "archived"] as const;
@@ -29,6 +30,7 @@ export default function DashboardPage() {
   const [params] = useSearchParams();
   const highlight = params.get("view") === "projects";
   const { user } = useAuth();
+  const subscription = useAuth((s) => s.subscription);
   const locale = user?.locale ?? "en";
   const {
     list, loading: projectsLoading, error: projectsError,
@@ -89,6 +91,13 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl p-5 lg:p-8">
+      {/* GitHub Star Gate — free plan unlocks with a verified star */}
+      {subscription?.status === "pending_star" ? (
+        <div className="mb-6 motion-safe:animate-rise-in">
+          <StarGateCard compact />
+        </div>
+      ) : null}
+
       {/* welcome hero */}
       <section className="relative overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-violet/12 via-surface/60 to-cyber/10 p-6 lg:p-8">
         <div className="pointer-events-none absolute -end-20 -top-24 size-64 rounded-full bg-violet/20 blur-3xl" aria-hidden />

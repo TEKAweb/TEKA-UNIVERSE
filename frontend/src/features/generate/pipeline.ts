@@ -97,7 +97,7 @@ export const EXAMPLE_PROMPTS: { text: string; tag: string }[] = [
 ];
 
 export interface Panel {
-  kind: "error" | "credits" | "quota";
+  kind: "error" | "credits" | "quota" | "star";
   title: string;
   message: string;
 }

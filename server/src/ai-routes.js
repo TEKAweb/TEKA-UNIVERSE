@@ -12,6 +12,7 @@ import { critiqueManifest, applyCriticFixes, saveManifestVersion } from "./intel
 import { runAiEdit } from "./ai/edit.js";
 import { startAgentRun, executeAgentRun, agentRunShape } from "./agent.js";
 import { importFromFigma } from "./figma.js";
+import { requireUnlocked } from "./stargate.js";
 
 function findOwned(req, res) {
   const row = db.prepare(
@@ -29,7 +30,7 @@ export function aiRoutes() {
   r.use(authenticate);
 
   /* ── AI Builder: natural-language edit (structure-preserving) ── */
-  r.post("/projects/:id/edit", rateLimit("generation"), async (req, res) => {
+  r.post("/projects/:id/edit", rateLimit("generation"), requireUnlocked, async (req, res) => {
     const row = findOwned(req, res);
     if (!row) return;
     const instruction = typeof req.body?.instruction === "string" ? req.body.instruction.trim() : "";
@@ -171,7 +172,7 @@ export function aiRoutes() {
   });
 
   /* ── Figma import (real REST integration; token per request or env) ── */
-  r.post("/import/figma", rateLimit("generation"), async (req, res) => {
+  r.post("/import/figma", rateLimit("generation"), requireUnlocked, async (req, res) => {
     const url = typeof req.body?.url === "string" ? req.body.url : "";
     const fileKey = typeof req.body?.file_key === "string" && req.body.file_key
       ? req.body.file_key

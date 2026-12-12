@@ -1,4 +1,4 @@
-import { Coins, Globe, ImagePlus, Lightbulb, Sparkles, Wand2, X } from "lucide-react";
+import { Coins, Globe, ImagePlus, Lightbulb, Sparkles, Star, Wand2, X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { GenerationMode } from "@/lib/types";
 import { STYLE_DIRECTIONS } from "@/lib/engine/registry";
@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Label, Select, Textarea } from "@/components/ui/Input";
 import { Badge, Card } from "@/components/ui/primitives";
 import { formatNumber } from "@/lib/utils";
+import { StarGateCard } from "@/features/settings/StarGateCard";
 import { EXAMPLE_PROMPTS, MODE_COSTS, MODE_OPTIONS } from "./pipeline";
 
 const MAX_CHARS = 4000;
@@ -20,12 +21,13 @@ interface Props {
   styleDirection: string;
   onStyleDirectionChange: (v: string) => void;
   balance: number;
+  starLocked: boolean;
   onRun: (referenceImage: string | null) => void;
 }
 
 export function BriefStep({
   prompt, onPromptChange, genMode, onGenModeChange,
-  styleDirection, onStyleDirectionChange, balance, onRun,
+  styleDirection, onStyleDirectionChange, balance, starLocked, onRun,
 }: Props) {
   const cost = MODE_COSTS[genMode];
   const insufficient = balance < cost;
@@ -157,9 +159,15 @@ export function BriefStep({
             <Badge tone="violet"><Coins className="size-3" aria-hidden /> {cost} credits per run</Badge>
             <span className="text-xs text-ink-muted">{formatNumber(balance)} available</span>
           </div>
-          {insufficient ? (
+          {insufficient && !starLocked ? (
             <p className="text-xs text-warning">
               Not enough credits for a {cost}-credit run — {cost - balance} more needed.
+            </p>
+          ) : null}
+          {starLocked ? (
+            <p className="flex items-center gap-1.5 text-xs text-gold">
+              <Star className="size-3.5 fill-gold/40" aria-hidden />
+              Your Free plan is one GitHub star away — verify below and {cost}+ credits land on the wallet instantly.
             </p>
           ) : null}
         </div>
@@ -167,6 +175,8 @@ export function BriefStep({
           Run generation
         </Button>
       </div>
+
+      {starLocked ? <StarGateCard compact className="mt-2" /> : null}
       <p className="flex items-center gap-1.5 text-2xs text-ink-muted">
         <Wand2 className="size-3 shrink-0" aria-hidden />
         The 10-stage pipeline runs live on the TEKA backend — every run is a real AI job you can inspect.
