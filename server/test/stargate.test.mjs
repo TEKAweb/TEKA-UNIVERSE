@@ -136,6 +136,23 @@ describe("GitHub Star Gate", () => {
     });
   });
 
+  describe("scan bound (fixture: exhausted)", () => {
+    const s = boot("exhausted");
+    let token;
+
+    before(async () => { await s.wait(); token = await register(s.BASE, "hoarder@test.teka"); });
+    after(() => { s.server.kill("SIGTERM"); setTimeout(() => rmSync(s.scratch, { recursive: true, force: true }), 300); });
+
+    test("more starred repos than the scan bound → honest 502, never a guessed verdict", async () => {
+      const r = await api(s.BASE, "/me/github-star/verify", { method: "POST", token, body: { username: "star-hoarder" } });
+      assert.equal(r.status, 502);
+      assert.equal(r.body.code, "star_check_exhausted");
+      assert.match(r.body.message, /nothing was decided/i);
+      const me = await api(s.BASE, "/auth/me", { token });
+      assert.equal(me.body.wallet.balance, 0);
+    });
+  });
+
   describe("unlock path (fixture: starred)", () => {
     const s = boot("starred");
     let token;

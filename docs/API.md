@@ -17,7 +17,7 @@ The Free plan unlocks when the user stars `TEKAweb/TEKA-UNIVERSE`. Accounts crea
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/me/github-star` | `{repo, repo_url, required, verified, username, verified_at}` — drives the dashboard banner, settings card and wizard gate |
-| POST | `/me/github-star/verify` | `{username}` → performs a **real** check against `api.github.com` (`GET /users/{user}/starred/{repo}`). 200 `{verified, newly_unlocked, credits_granted, wallet, subscription}` and grants bonus+allowance exactly once · 403 `{code:"star_not_found"}` when GitHub reports no star · 502 `{code:"github_unreachable"}` when the upstream check fails (nothing decided) · 422 invalid username · rate limit 5/min |
+| POST | `/me/github-star/verify` | `{username}` → performs a **real** check against `api.github.com`: scans the account's public starred list newest-first (`GET /users/{user}/starred?per_page=100&sort=created`) matching the repo by full_name; page count is bounded at 1,500 repos. 200 `{verified, newly_unlocked, credits_granted, wallet, subscription}` and grants bonus+allowance exactly once · 403 `{code:"star_not_found"}` when the list contains no star · 502 `{code:"github_unreachable"}` when the upstream fails (nothing decided) · 502 `{code:"star_check_exhausted"}` past the honest scan bound · 422 invalid username · rate limit 5/min. (The `GET /users/{u}/starred/{owner}/{repo}` shortcut is deliberately avoided — verified 2026-12-12 to false-404 on real stars.) |
 
 When locked (`subscription.status = "pending_star"`), credit-consuming actions answer **403 `{code:"star_gate_locked", unlock:{repo, repo_url}}`**: `POST /generations`, `POST /ai/projects/:id/edit`, `POST /ai/import/figma`.
 

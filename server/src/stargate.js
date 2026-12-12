@@ -26,40 +26,66 @@ const STAR_REPO_URL = `https://github.com/${STAR_REPO}`;
 const GITHUB_USER_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$/;
 const CACHE_TTL_MS = 60_000;
 const UPSTREAM_TIMEOUT_MS = 8000;
+const MAX_STAR_PAGES = 15; // honest bound: 1,500 starred repos scanned before saying so
 
 /* short-lived result cache — absorbs double-clicks and retry storms */
 const cache = new Map(); // lowercased username → { starred, at }
 let upstreamChecker = defaultChecker;
 
-/** Production checker — a single real call to api.github.com.
- *  TEKA_STAR_FIXTURE (starred | not_starred | unreachable) replaces the
- *  upstream call with a canned verdict — a test-only seam; production never
- *  sets it, and the default path is always the real GitHub API. */
+/** Production checker — scans the account's public starred list on
+ *  api.github.com, newest first (fresh stars surface on page 1), matching the
+ *  repository by case-insensitive full_name. Page count is bounded; beyond it
+ *  the verdict is honest "exhausted", never a guessed not_starred.
+ *
+ *  Why not `GET /users/{u}/starred/{owner}/{repo}`? Verified 2026-12-12: that
+ *  shortcut answers 404 even for stars GitHub itself lists (octocat's own
+ *  Hello-World included) — a false-negative trap, so the listing scan is the
+ *  source of truth.
+ *
+ *  TEKA_STAR_FIXTURE (starred | not_starred | unreachable | exhausted)
+ *  replaces the upstream call with a canned verdict — a test-only seam;
+ *  production never sets it, and the default path is always the real API. */
 async function defaultChecker(username) {
   const fixture = process.env.TEKA_STAR_FIXTURE;
   if (fixture) return { verdict: fixture };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-  let res;
-  try {
-    res = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}/starred/${STAR_REPO}`, {
-      method: "GET",
-      signal: controller.signal,
-      headers: {
-        "Accept": "application/vnd.github+json",
-        "User-Agent": "TEKA-UNIVERSE/star-gate",
-        ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
-      },
-    });
-  } catch {
-    return { verdict: "unreachable" };
-  } finally {
-    clearTimeout(timer);
+  const headers = {
+    "Accept": "application/vnd.github.star+json",
+    "User-Agent": "TEKA-UNIVERSE/star-gate",
+    ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+  };
+  const target = STAR_REPO.toLowerCase();
+  for (let page = 1; page <= MAX_STAR_PAGES; page++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    let res;
+    try {
+      res = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}/starred?per_page=100&sort=created&direction=desc&page=${page}`, {
+        method: "GET",
+        signal: controller.signal,
+        headers,
+      });
+    } catch {
+      return { verdict: "unreachable" };
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!res.ok) {
+      // 403 = rate limited / blocked, 5xx = GitHub trouble — honest upstream failure
+      return { verdict: "unreachable", status: res.status };
+    }
+    const rows = await res.json().catch(() => null);
+    if (!Array.isArray(rows)) return { verdict: "unreachable" };
+    for (const row of rows) {
+      /* star+json wraps each entry as { starred_at, repo:{...} }; plain
+         github+json returns the repo object directly — accept both shapes */
+      const name = row?.full_name ?? row?.repo?.full_name;
+      if (name && name.toLowerCase() === target) {
+        return { verdict: "starred", starred_at: row?.starred_at ?? null };
+      }
+    }
+    if (rows.length < 100) return { verdict: "not_starred" }; // end of the list, repo not in it
   }
-  if (res.status === 204) return { verdict: "starred" };
-  if (res.status === 404) return { verdict: "not_starred" };
-  // 403 = rate limited / blocked, 5xx = GitHub trouble — honest upstream failure
-  return { verdict: "unreachable", status: res.status };
+  return { verdict: "exhausted" };
 }
 
 /** Test seam only — never used in production paths. */
@@ -71,10 +97,11 @@ async function checkStar(username) {
   const key = username.toLowerCase();
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
-    return hit.verdict === "starred" ? { verdict: "starred", cached: true } : { verdict: hit.verdict, cached: true };
+    return { verdict: hit.verdict, cached: true };
   }
   const out = await upstreamChecker(username);
-  if (out.verdict === "starred" || out.verdict === "not_starred") {
+  // terminal verdicts are cached briefly so retries don't rescan the list
+  if (out.verdict === "starred" || out.verdict === "not_starred" || out.verdict === "exhausted") {
     cache.set(key, { verdict: out.verdict, at: Date.now() });
   }
   return out;
@@ -124,6 +151,12 @@ export function starGateRoutes() {
       return res.status(502).json({
         message: "GitHub did not answer the star check (rate limit or outage) — nothing was decided. Try again in a minute.",
         code: "github_unreachable",
+      });
+    }
+    if (out.verdict === "exhausted") {
+      return res.status(502).json({
+        message: `This account has more than 1,500 starred repositories — the scan stopped at the honest bound and could not see the whole list. Nothing was decided; try again or contact support.`,
+        code: "star_check_exhausted",
       });
     }
     if (out.verdict !== "starred") {
