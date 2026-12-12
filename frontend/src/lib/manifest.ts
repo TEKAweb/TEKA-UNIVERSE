@@ -4,7 +4,7 @@
  * (docs/ARCHITECTURE.md §4). Both the local engine and the backend produce it.
  */
 
-import { uid } from "./utils";
+import { uid } from "./id";
 
 export type BlockType =
   | "nav" | "hero" | "logos" | "features" | "stats" | "testimonials" | "cta"

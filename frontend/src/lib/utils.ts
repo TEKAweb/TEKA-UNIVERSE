@@ -5,13 +5,7 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
-/** Deterministic, collision-safe id for manifest entities (client-side). */
-let idCounter = 0;
-export function uid(prefix: string): string {
-  idCounter = (idCounter + 1) % 1_000_000;
-  const rand = Math.random().toString(36).slice(2, 8);
-  return `${prefix}_${Date.now().toString(36)}${idCounter.toString(36)}${rand}`;
-}
+export { uid } from "./id";
 
 export function relativeTime(input: string | Date, locale = "en"): string {
   const date = typeof input === "string" ? new Date(input) : input;

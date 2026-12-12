@@ -5,7 +5,7 @@
  */
 
 import type { Block, BlockType, Manifest, Page, Theme } from "../manifest";
-import { uid } from "../utils";
+import { uid } from "../id";
 import {
   DEFAULT_HOME_BLOCKS, FONT_PAIRS, INDUSTRY_KEYWORDS, PALETTES,
   SECTION_KEYWORDS, STYLE_DIRECTIONS, STYLE_KEYWORDS, STYLE_TO_FONTS, STYLE_TO_PALETTE,

@@ -10,7 +10,7 @@
 
 import type { Block, BlockItem, BlockType, Manifest, Page, Theme } from "../manifest";
 import { BLOCK_LIBRARY, blockMeta } from "../manifest";
-import { uid } from "../utils";
+import { uid } from "../id";
 import {
   FONT_PAIRS, INDUSTRY_KEYWORDS, PALETTES, STYLE_DIRECTIONS, STYLE_TO_FONTS, STYLE_TO_PALETTE,
   type Industry, type StyleDirection,
