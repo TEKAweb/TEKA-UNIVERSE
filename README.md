@@ -120,7 +120,7 @@ npm start        # → http://localhost:3000
 ```
 
 ```bash
-npm test                    # 79 server + 27 frontend tests, no AI cost
+npm test                    # 80 server + 27 frontend tests, no AI cost
 RUN_AI_TESTS=1 npm test     # + one real end-to-end AI run (spends 25 credits)
 ```
 
