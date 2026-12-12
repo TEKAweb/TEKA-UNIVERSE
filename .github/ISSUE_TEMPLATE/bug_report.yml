@@ -1,0 +1,77 @@
+name: 🐛 Bug report
+description: Something in TEKA UNIVERSE is broken or behaves wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ممنون که وقت می‌ذاری! Thanks for reporting — please fill the details below.
+        For security issues, use **Security → Report a vulnerability** instead.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which area?
+      options:
+        - AI generation pipeline (10-stage run)
+        - Visual Studio (canvas, inspector, Monaco, diffs)
+        - AI Builder / Critic / Agent / TEKA Copilot
+        - Motion Laboratory
+        - TEKA Cloud (publish, versions, rollback)
+        - Marketplace & templates
+        - Billing, credits & refunds
+        - Auth & account
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: run-id
+    attributes:
+      label: Run ID (if a generation run)
+      description: From the run log — helps us trace the exact stages and timings.
+      placeholder: e.g. 42c9…
+  - type: dropdown
+    id: provider
+    attributes:
+      label: AI provider in use
+      options:
+        - GLM gateway
+        - teka-local-v1 (deterministic engine)
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where does it happen?
+      options:
+        - Web app (teka-universe.vercel.app)
+        - Self-hosted instance
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Also tell us what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs, stage timings or screenshots
+      description: Real output only — a hung stage, a failed compile, an honest refund notice — all of it helps.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and found no duplicate.
+          required: true
+        - label: This report is honest and reproducible.
+          required: true
