@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: X (Twitter)
+    url: https://x.com/TEKAweb3
+    about: Announcements and quick updates.
+  - name: Telegram
+    url: https://t.me/TEKAOfficial
+    about: Community chat (Persian / English).
+  - name: Email
+    url: mailto:tekaweb3@gmail.com
+    about: Direct contact.
