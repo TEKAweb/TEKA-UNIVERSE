@@ -1,13 +1,44 @@
-/** Auth routes — real credentials, bcrypt hashing, opaque bearer tokens stored as SHA-256. */
+/** Auth routes — real credentials, bcrypt hashing, opaque bearer tokens stored as SHA-256.
+ *  v1.4 — every auth event lands in login_events (IP + agent) for the admin panel;
+ *  emails listed in TEKA_ADMIN_EMAILS are auto-promoted to admin (env-set bootstrap,
+ *  server-side only). */
 
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import rateLimit from "./ratelimit.js";
 import {
   db, createAccount, recordToken, revokeToken, tokenUser, userRow, userShape,
-  walletShape, subscriptionShape, refreshAllowance,
+  walletShape, subscriptionShape, refreshAllowance, recordLoginEvent,
 } from "./db.js";
 import { newToken, nowIso, sha256 } from "./util.js";
+
+/* Comma-separated emails that get the is_admin flag on register/login.
+   Empty by default — admin access is opt-in per deployment. */
+const ADMIN_EMAILS = new Set(
+  (process.env.TEKA_ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
+);
+
+/** Env-based admin bootstrap — idempotent, audited in activity_log. */
+function maybePromoteAdmin(row) {
+  if (!row?.email || !ADMIN_EMAILS.has(row.email.toLowerCase()) || row.is_admin) return;
+  db.prepare("UPDATE users SET is_admin = 1, updated_at = ? WHERE id = ?").run(nowIso(), row.id);
+  pushActivitySafe(row.id);
+}
+
+function pushActivitySafe(userId) {
+  try {
+    db.prepare(
+      "INSERT INTO activity_log (user_id, action, subject_type, subject_id, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run(userId, "admin.promoted", "system", "env_bootstrap", null, nowIso());
+  } catch { /* audit must not break auth */ }
+}
+
+function audit(req, event, { userId = null, email }) {
+  recordLoginEvent({ userId, email, event, ip: req.ip ?? null, userAgent: req.headers?.["user-agent"] ?? null });
+}
 
 export function authRoutes() {
   const r = Router();
@@ -29,6 +60,8 @@ export function authRoutes() {
       return res.status(422).json({ message: "This email is already registered.", errors: { email: ["already taken"] }, code: "email_taken" });
     }
     const id = createAccount({ name, email, passwordHash: bcrypt.hashSync(password, 10) });
+    maybePromoteAdmin({ id, email, is_admin: 0 });
+    audit(req, "register", { userId: id, email });
     const token = newToken();
     recordToken(id, token);
     res.status(201).json({ user: userShape(userRow(id)), token });
@@ -39,9 +72,12 @@ export function authRoutes() {
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     const row = db.prepare("SELECT * FROM users WHERE email = ?").get(email);
     if (!row || !bcrypt.compareSync(password, row.password_hash)) {
+      audit(req, "login_failed", { userId: row?.id ?? null, email: email || "(empty)" });
       return res.status(422).json({ message: "These credentials do not match our records.", code: "invalid_credentials" });
     }
+    maybePromoteAdmin(row);
     refreshAllowance(row.id);
+    audit(req, "login", { userId: row.id, email: row.email });
     const token = newToken();
     recordToken(row.id, token);
     res.json({ user: userShape(row), token });
@@ -49,7 +85,11 @@ export function authRoutes() {
 
   r.post("/logout", (req, res) => {
     const raw = bearer(req);
-    if (raw) revokeToken(raw);
+    if (raw) {
+      const user = tokenUser(raw);
+      if (user) audit(req, "logout", { userId: user.id, email: user.email });
+      revokeToken(raw);
+    }
     res.json({ message: "Logged out." });
   });
 

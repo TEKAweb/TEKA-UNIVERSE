@@ -114,7 +114,7 @@ export function projectRoutes() {
   r.delete("/:id", rateLimit(), (req, res) => {
     const row = findOwned(req, res);
     if (!row) return;
-    db.prepare("UPDATE projects SET deleted_at = ? WHERE id = ?").run(nowIso(), row.id);
+    db.prepare("UPDATE projects SET deleted_at = ?, updated_at = ? WHERE id = ?").run(nowIso(), nowIso(), row.id);
     pushActivity(req.user.id, "project.deleted", "project", row.id, { name: row.name });
     res.json({ message: "Project moved to trash." });
   });

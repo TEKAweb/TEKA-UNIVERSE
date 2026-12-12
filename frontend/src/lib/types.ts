@@ -338,3 +338,166 @@ export interface MarketplaceTemplate {
     pages: { name: string; blocks: string[] }[];
   };
 }
+
+/* ── Admin panel (v1.4, docs/ADMIN.md) — every value is a real server-side
+      aggregate over the live database; the panel never simulates data. ── */
+export interface AdminOverview {
+  users_total: number;
+  users_today: number;
+  users_7d: number;
+  admins_total: number;
+  star_pending: number;
+  projects_total: number;
+  generations_total: number;
+  generations_24h: number;
+  generations_active: number;
+  credits_outstanding: number;
+  credits_spent_total: number;
+  logins_today: number;
+  logins_7d: number;
+  failed_logins_24h: number;
+  publishes_total: number;
+  installs_total: number;
+  external_db: "connected" | "not_configured";
+  generated_at: string;
+}
+
+export interface AdminStatsPoint {
+  date: string;
+  signups: number;
+  logins: number;
+  failed_logins: number;
+  generations: number;
+  credits_granted: number;
+}
+
+export interface AdminStats {
+  days: number;
+  series: AdminStatsPoint[];
+}
+
+export interface AdminUserRow {
+  id: string;
+  name: string;
+  email: string;
+  locale: Locale;
+  theme: ThemeMode;
+  is_admin: boolean;
+  plan_code: string;
+  sub_status: string;
+  balance: number;
+  projects_count: number;
+  github_username: string | null;
+  star_verified: boolean;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AdminUsersPage {
+  data: AdminUserRow[];
+  total: number;
+  page: number;
+  pages: number;
+}
+
+export interface AdminUserProject {
+  id: string;
+  name: string;
+  status: string;
+  category: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminUserRun {
+  id: string;
+  mode: string;
+  status: string;
+  credits_spent: number;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface AdminLoginRow {
+  id: number;
+  user_id: string | null;
+  email: string;
+  event: "register" | "login" | "login_failed" | "logout";
+  ip: string | null;
+  user_agent: string | null;
+  created_at: string;
+  name?: string | null;
+}
+
+export interface AdminPurchaseRow {
+  id: number;
+  user_id: string;
+  amount: number;
+  balance_after: number;
+  reason: string;
+  meta: Record<string, unknown> | null;
+  created_at: string;
+  email?: string | null;
+  name?: string | null;
+  kind: "grant" | "spend" | "refund";
+}
+
+export interface AdminPurchasesPage {
+  data: AdminPurchaseRow[];
+  total: number;
+  page: number;
+  pages: number;
+  totals: { granted: number; spent: number; refunds: number; transactions: number };
+  payments_status: string;
+}
+
+export interface AdminGrantResult {
+  granted: number;
+  balance: number;
+  user_id: string;
+}
+
+export interface AdminUserDetail {
+  user: User;
+  wallet: Wallet;
+  subscription: Subscription;
+  projects: AdminUserProject[];
+  generations: AdminUserRun[];
+  logins: AdminLoginRow[];
+  activity: ActivityItem[];
+}
+
+export interface ExternalDbStatus {
+  configured: boolean;
+  provider: string;
+  base: string | null;
+  mirrored_tables: string[];
+  interval_seconds: number;
+  last_sync_at?: string | null;
+  last_error?: string | null;
+  consecutive_failures?: number;
+  watermarks: Record<string, { watermark: string; synced_rows: number; updated_at: string | null }>;
+  checked_at: string;
+}
+
+export interface ExternalDbSyncResult {
+  configured: boolean;
+  ok?: boolean;
+  duration_ms?: number;
+  tables?: Record<string, { ok: boolean; rows: number; error?: string }>;
+  error?: string;
+  message?: string;
+}
+
+export interface ExternalDbTestResult {
+  configured: boolean;
+  reachable: boolean;
+  base?: string;
+  root_status?: number;
+  tables?: Record<string, string>;
+  all_tables_ok?: boolean;
+  checked_at?: string;
+  message?: string;
+  root_error?: string;
+}

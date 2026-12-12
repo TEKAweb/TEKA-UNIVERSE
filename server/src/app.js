@@ -20,6 +20,8 @@ import { cloudRoutes, publicCloudRoutes } from "./cloud.js";
 import { aiRoutes } from "./ai-routes.js";
 import { marketplaceRoutes } from "./marketplace.js";
 import { starGateRoutes } from "./stargate.js";
+import { adminRoutes } from "./admin.js";
+import { startExternalDbScheduler } from "./externaldb.js";
 import { allPlans } from "./db.js";
 import { nowIso } from "./util.js";
 import { recoverOrphans, startQueueWorker, pokeQueue } from "./queue.js";
@@ -70,6 +72,7 @@ api.use("/generations", generationRoutes());
 api.use("/notifications", notificationRoutes());
 api.use("/ai", aiRoutes());
 api.use("/marketplace", marketplaceRoutes());
+api.use("/admin", adminRoutes());
 api.get("/health", (_req, res) => res.json({ ok: true, time: nowIso(), plans: allPlans().length }));
 app.use("/api/v1", api);
 
@@ -80,6 +83,9 @@ app.use("/p", publicCloudRoutes());
 /* durable generation queue: recover orphaned runs once, then keep draining */
 recoverOrphans();
 startQueueWorker();
+
+/* external database mirror — only runs when EXTERNAL_DB_URL + API key are set */
+startExternalDbScheduler();
 
 /* unknown API paths answer JSON, never the SPA */
 app.use("/api", (_req, res) => {

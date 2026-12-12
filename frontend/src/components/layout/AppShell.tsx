@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Bell, CreditCard, FolderKanban, LayoutDashboard, LogOut, Menu, Moon, Search,
-  Settings, Sparkles, Sun, Waves, X,
+  Settings, ShieldCheck, Sparkles, Sun, Waves, X,
 } from "lucide-react";
 import { useUi } from "@/stores/ui";
 import { useAuth } from "@/stores/auth";
@@ -24,6 +24,8 @@ const NAV = [
   { to: "/app?view=projects", label: "Projects", icon: FolderKanban },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
+
+const ADMIN_NAV = { to: "/admin", label: "Admin", icon: ShieldCheck, end: false };
 
 function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [items, setItems] = useState<AppNotification[]>([]);
@@ -94,7 +96,7 @@ export function AppShell() {
         <button className="ms-auto lg:hidden text-ink-muted" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar"><X className="size-4" /></button>
       </div>
       <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-        {NAV.map(({ to, label, icon: Icon, end }) => (
+        {(user?.is_admin ? [...NAV, ADMIN_NAV] : NAV).map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={label}
             to={to}

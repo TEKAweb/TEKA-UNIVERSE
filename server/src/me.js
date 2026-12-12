@@ -47,7 +47,7 @@ export function meRoutes() {
     const keys = Object.keys(patch);
     if (keys.length) {
       const set = keys.map((k) => `${k} = ?`).join(", ");
-      db.prepare(`UPDATE users SET ${set} WHERE id = ?`).run(...keys.map((k) => patch[k]), req.user.id);
+      db.prepare(`UPDATE users SET ${set}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => patch[k]), nowIso(), req.user.id);
     }
     res.json(userShape(userRow(req.user.id)));
   });

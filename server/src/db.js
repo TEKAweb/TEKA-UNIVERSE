@@ -215,6 +215,43 @@ addColumnIfMissing("publishes", "diagnostics", "diagnostics TEXT");
 addColumnIfMissing("users", "github_username", "github_username TEXT");
 addColumnIfMissing("users", "github_star_verified_at", "github_star_verified_at TEXT");
 
+/* Admin Panel (v1.4) — incremental-sync cursors: users / wallets /
+   subscriptions carry updated_at so the external database mirror can pick up
+   changed rows (projects already had it; generation_runs are re-synced while
+   non-terminal instead). */
+addColumnIfMissing("users", "updated_at", "updated_at TEXT");
+addColumnIfMissing("wallets", "updated_at", "updated_at TEXT");
+addColumnIfMissing("subscriptions", "updated_at", "updated_at TEXT");
+/* backfill the cursors for rows created before the columns existed — NULLs
+   would be invisible to the incremental mirror (`NULL >= x` is never true) */
+db.prepare("UPDATE users SET updated_at = COALESCE(updated_at, created_at)").run();
+db.prepare("UPDATE wallets SET updated_at = COALESCE(updated_at, ?)").run(nowIso());
+db.prepare("UPDATE subscriptions SET updated_at = COALESCE(updated_at, ?)").run(nowIso());
+
+/* Admin Panel (v1.4) — login audit trail: every auth event with IP and agent.
+   user_id is nullable so failed attempts against unknown emails are recorded. */
+db.exec(`
+CREATE TABLE IF NOT EXISTS login_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  email TEXT NOT NULL,
+  event TEXT NOT NULL,
+  ip TEXT,
+  user_agent TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_time ON login_events(created_at);
+CREATE INDEX IF NOT EXISTS idx_login_user ON login_events(user_id, id);
+
+/* External database mirror — per-table watermark (ISO cursor), survives restarts */
+CREATE TABLE IF NOT EXISTS external_db_watermarks (
+  table_name TEXT PRIMARY KEY,
+  watermark TEXT NOT NULL DEFAULT '',
+  synced_rows INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT
+);
+`);
+
 /* ── plans seed (server-enforced, mirrors backend/config/teka.php) ── */
 const PLANS = [
   {
@@ -321,10 +358,10 @@ export function createAccount({ name, email, passwordHash }) {
   const resetAt = new Date(Date.now() + ALLOWANCE_RESET_DAYS * 86400_000).toISOString().slice(0, 10);
   withTransaction(() => {
     db.prepare(
-      "INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
-    ).run(id, name, email, passwordHash, now);
-    db.prepare("INSERT INTO subscriptions (user_id, status, plan_code, current_period_start) VALUES (?, 'pending_star', 'free', ?)").run(id, now);
-    db.prepare("INSERT INTO wallets (user_id, balance, monthly_allowance, allowance_reset_at) VALUES (?, 0, ?, ?)").run(id, getPlan("free").credits_monthly, resetAt);
+      "INSERT INTO users (id, name, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run(id, name, email, passwordHash, now, now);
+    db.prepare("INSERT INTO subscriptions (user_id, status, plan_code, current_period_start, updated_at) VALUES (?, 'pending_star', 'free', ?, ?)").run(id, now, now);
+    db.prepare("INSERT INTO wallets (user_id, balance, monthly_allowance, allowance_reset_at, updated_at) VALUES (?, 0, ?, ?, ?)").run(id, getPlan("free").credits_monthly, resetAt, now);
     pushNotification(id, "welcome", "Welcome to TEKA UNIVERSE",
       "One step before liftoff: star the TEKA UNIVERSE repository on GitHub — your Free plan (200 credits/month + 150 bonus) unlocks the moment the star is verified.");
   });
@@ -341,9 +378,9 @@ export function unlockFreePlan(userId, { username }) {
     if (sub.status !== "pending_star") return { unlocked: false, granted: 0, already_unlocked: true };
     const now = nowIso();
     const resetAt = new Date(Date.now() + ALLOWANCE_RESET_DAYS * 86400_000).toISOString().slice(0, 10);
-    db.prepare("UPDATE subscriptions SET status = 'active' WHERE user_id = ?").run(userId);
-    db.prepare("UPDATE users SET github_username = ?, github_star_verified_at = ? WHERE id = ?").run(username, now, userId);
-    db.prepare("UPDATE wallets SET monthly_allowance = ?, allowance_reset_at = ? WHERE user_id = ?").run(getPlan("free").credits_monthly, resetAt, userId);
+    db.prepare("UPDATE subscriptions SET status = 'active', updated_at = ? WHERE user_id = ?").run(now, userId);
+    db.prepare("UPDATE users SET github_username = ?, github_star_verified_at = ?, updated_at = ? WHERE id = ?").run(username, now, now, userId);
+    db.prepare("UPDATE wallets SET monthly_allowance = ?, allowance_reset_at = ?, updated_at = ? WHERE user_id = ?").run(getPlan("free").credits_monthly, resetAt, now, userId);
     /* grantCredits returns the running balance, not the amount — count explicitly */
     const granted = SIGNUP_BONUS + getPlan("free").credits_monthly;
     grantCredits(userId, SIGNUP_BONUS, "signup_bonus", { via: "github_star" });
@@ -365,7 +402,7 @@ export function isStarLocked(userId) {
 export function grantCredits(userId, amount, reason, meta) {
   const w = db.prepare("SELECT * FROM wallets WHERE user_id = ?").get(userId);
   const balance = w.balance + amount;
-  db.prepare("UPDATE wallets SET balance = ? WHERE user_id = ?").run(balance, userId);
+  db.prepare("UPDATE wallets SET balance = ?, updated_at = ? WHERE user_id = ?").run(balance, nowIso(), userId);
   db.prepare(
     "INSERT INTO credit_transactions (user_id, amount, balance_after, reason, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).run(userId, amount, balance, reason, meta ? JSON.stringify(meta) : null, nowIso());
@@ -378,7 +415,7 @@ export function chargeCredits(userId, amount, reason, meta) {
     const w = db.prepare("SELECT * FROM wallets WHERE user_id = ?").get(userId);
     if (!w || w.balance < amount) return null;
     const balance = w.balance - amount;
-    db.prepare("UPDATE wallets SET balance = ? WHERE user_id = ?").run(balance, userId);
+    db.prepare("UPDATE wallets SET balance = ?, updated_at = ? WHERE user_id = ?").run(balance, nowIso(), userId);
     db.prepare(
       "INSERT INTO credit_transactions (user_id, amount, balance_after, reason, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     ).run(userId, -amount, balance, reason, meta ? JSON.stringify(meta) : null, nowIso());
@@ -430,7 +467,19 @@ export function refreshAllowance(userId) {
   const nextReset = new Date(Date.now() + ALLOWANCE_RESET_DAYS * 86400_000).toISOString().slice(0, 10);
   withTransaction(() => {
     grantCredits(userId, plan.credits_monthly, "monthly_allowance", { plan: plan.code });
-    db.prepare("UPDATE wallets SET monthly_allowance = ?, allowance_reset_at = ? WHERE user_id = ?")
-      .run(plan.credits_monthly, nextReset, userId);
+    db.prepare("UPDATE wallets SET monthly_allowance = ?, allowance_reset_at = ?, updated_at = ? WHERE user_id = ?")
+      .run(plan.credits_monthly, nextReset, nowIso(), userId);
   });
+}
+
+/** Admin Panel — records one auth event (register | login | login_failed | logout)
+ *  with IP and truncated user agent. Never throws: auditing must not break auth. */
+export function recordLoginEvent({ userId = null, email, event, ip = null, userAgent = null }) {
+  try {
+    db.prepare(
+      "INSERT INTO login_events (user_id, email, event, ip, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run(userId, String(email ?? "").slice(0, 200), event, ip ? String(ip).slice(0, 80) : null, userAgent ? String(userAgent).slice(0, 180) : null, nowIso());
+  } catch (err) {
+    console.error("[teka] login event not recorded:", err.message);
+  }
 }

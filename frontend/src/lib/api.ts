@@ -9,6 +9,8 @@ import type {
   Paginated, Plan, ProjectCard, ProjectFull, ProjectVersion, StatsPayload, User, Wallet, ApiErrorShape,
   AiEditResult, AgentRun, CriticApplyResult, CriticReport, PublishRecord, PublishResult,
   MarketplaceTemplate, StarGate, StarVerifyResult,
+  AdminGrantResult, AdminLoginRow, AdminOverview, AdminPurchasesPage, AdminStats, AdminUserDetail, AdminUsersPage,
+  ExternalDbStatus, ExternalDbSyncResult, ExternalDbTestResult,
 } from "./types";
 import type { Manifest } from "./manifest";
 import { createEmptyManifest } from "./manifest";
@@ -243,6 +245,44 @@ export const api = {
   },
   async installTemplate(templateId: string, name?: string): Promise<ProjectFull> {
     return request<ProjectFull>(`/marketplace/templates/${templateId}/install`, { method: "POST", body: JSON.stringify({ name: name ?? null }) }, 15000);
+  },
+
+  /* Admin panel (docs/ADMIN.md) — server answers 403 unless the token belongs to an is_admin account */
+  async adminOverview(): Promise<AdminOverview> {
+    const r = await request<{ overview: AdminOverview }>("/admin/overview");
+    return r.overview;
+  },
+  async adminStats(days: 7 | 14 | 30): Promise<AdminStats> {
+    return request<AdminStats>(`/admin/stats?days=${days}`);
+  },
+  async adminUsers(page = 1, search = ""): Promise<AdminUsersPage> {
+    const qs = new URLSearchParams({ page: String(page), ...(search ? { search } : {}) });
+    return request<AdminUsersPage>(`/admin/users?${qs.toString()}`);
+  },
+  async adminUser(id: string): Promise<AdminUserDetail> {
+    return request<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}`);
+  },
+  async adminGrantCredits(id: string, amount: number, reason: string): Promise<AdminGrantResult> {
+    return request<AdminGrantResult>(`/admin/users/${encodeURIComponent(id)}/credits`, {
+      method: "POST", body: JSON.stringify({ amount, reason }),
+    }, 10000);
+  },
+  async adminLogins(event: string | null, limit: number): Promise<{ data: AdminLoginRow[] }> {
+    const qs = new URLSearchParams({ limit: String(limit), ...(event ? { event } : {}) });
+    return request<{ data: AdminLoginRow[] }>(`/admin/logins?${qs.toString()}`);
+  },
+  async adminPurchases(page = 1, kind: string | null = null): Promise<AdminPurchasesPage> {
+    const qs = new URLSearchParams({ page: String(page), ...(kind ? { kind } : {}) });
+    return request<AdminPurchasesPage>(`/admin/purchases?${qs.toString()}`);
+  },
+  async adminExternalDb(): Promise<ExternalDbStatus> {
+    return request<ExternalDbStatus>("/admin/external-db");
+  },
+  async adminExternalDbSync(): Promise<ExternalDbSyncResult> {
+    return request<ExternalDbSyncResult>("/admin/external-db/sync", { method: "POST" }, 30000);
+  },
+  async adminExternalDbTest(): Promise<ExternalDbTestResult> {
+    return request<ExternalDbTestResult>("/admin/external-db/test", { method: "POST" }, 30000);
   },
 
   /* notifications */

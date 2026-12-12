@@ -14,7 +14,7 @@ Discipline: every phase has explicit gates. Status is honest — nothing is mark
 | 5 — Visual Studio | canvas, layers, inspector, console, Monaco code view, version diff, undo/redo | **Core done** — drag-reorder + inline text edit + diff shipped |
 | 6 — Motion Laboratory | presets, parameter stage, NL instruction parser | **Core done** — keyframe editor scheduled |
 | 7 — Full-stack Generation | architecture scaffolding generation (API/DB/CRUD artifacts) | **Planned** — data model reserved, not faked |
-| 8 — Credits, Subscriptions, Admin | wallet ledger, quotas, plans enforced server-side | **Core done** — payment integration pending (endpoint returns explicit 501) |
+| 8 — Credits, Subscriptions, Admin | wallet ledger, quotas, plans enforced server-side | **Core done** — payment integration pending (endpoint returns explicit 501); admin console v1.4 shipped (see below) |
 | 9 — Security, Performance, Testing | ownership scoping, shared rate limiter, queue recovery, suites, CI (Node 24 server job) | **Core done** — E2E (Playwright) scheduled |
 | 10 — Production Readiness | Vercel deploy path, monitoring, onboarding | **Shipped on Vercel** — durable storage volume scheduled |
 
@@ -52,16 +52,24 @@ Discipline: every phase has explicit gates. Status is honest — nothing is mark
 - **Honest gating, not a silent wall** — credit-consuming routes (`POST /generations`, AI edit, Figma import) answer `403 star_gate_locked` with the repo URL; the dashboard banner, Settings → Subscription card, and the Generate wizard all render the gold Star Gate card (star button → username → verify → animated unlock). Existing accounts are grandfathered (`status: active`).
 - **Abuse controls** — star verification is rate limited (5/min per IP, durable store), usernames validated against the GitHub grammar, results cached 60s to protect the api.github.com budget; `GITHUB_TOKEN` (server env only) raises it to 5000/hr. Tests exercise every branch through the real routes via a `TEKA_STAR_FIXTURE` seam (test-only; production always performs the real call).
 
+## Shipped in the v1.4 upgrade (2026-12-12)
+
+- **Admin panel (backend + UI)** — one honest control room at `/admin` (sidebar entry only for `is_admin` accounts): platform overview aggregates, 7/14/30-day analytics (signups, logins, failed logins, generations, credits granted), searchable user directory with full account detail, audited credit grants, the login audit trail, and the classified credit ledger. No separate admin login — the same token gate with one more server-side authorization check; non-admins get a plain 403. Docs: `docs/ADMIN.md`.
+- **Login audit trail** — every register / login / failed login / logout is recorded server-side with IP and truncated user agent (`login_events`); failed attempts against unknown emails are kept with a null user id.
+- **Admin bootstrap** — `TEKA_ADMIN_EMAILS` (server env, comma-separated) promotes those accounts idempotently on register/login, audited in the activity log.
+- **External database mirror** — zero-dependency PostgREST-compatible mirror (Supabase / self-hosted PostgREST / Hasura REST) configured purely via `EXTERNAL_DB_URL` + `EXTERNAL_DB_API_KEY` (server-side only, never sent to browsers). Incremental per-table watermark sync persisted in `external_db_watermarks`, upsert-only (deletes never propagate), password hashes and tokens never leave the server, per-table honest results, manual **Test connection** / **Sync now** in the panel. The local database remains the single source of truth.
+- **Sync cursors** — `users`, `wallets`, `subscriptions` carry `updated_at` (backfilled) so the incremental mirror sees every change; project deletion and profile updates now touch the cursor too.
+
 ## Upcoming work (ordered)
 
 1. **Playwright E2E** — auth → generate → edit → publish golden path across devices.
-2. **Payments** — provider selection, then replace the `501` subscribe endpoint with real checkout.
+2. **Payments** — provider selection, then replace the `501` subscribe endpoint with real checkout (the admin "Purchases" tab then gains real transaction rows).
 3. **Custom domains** — DNS provider integration (TXT verification), TLS, domain management UI.
 4. **Team workspaces (Business tier)** — org model, roles, shared project libraries.
 5. **Marketplace growth** — publisher identity, signed packages, listing flow for third-party extensions (foundation shipped: catalog + install + extension contract).
 6. **Containerized preview runtime** — per-run disposable sandbox, network-disabled, CPU/time-limited.
 7. **3D immersive design direction** — Three.js scenes behind lazy chunks, honoring reduced-motion.
-8. **Admin console** — quota editing, abuse dashboards, driver health.
+8. **Admin console, next mile** — per-plan quota editing, AI driver health dashboard, user suspend/restore.
 
 ## Definition of done (per feature)
 

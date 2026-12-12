@@ -9,11 +9,22 @@ import GeneratePage from "@/features/generate/GeneratePage";
 import StudioPage from "@/features/studio/StudioPage";
 import MotionLabPage from "@/features/motion-lab/MotionLabPage";
 import SettingsPage from "@/features/settings/SettingsPage";
+import { AdminPage } from "@/features/admin/AdminPage";
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, initialized } = useAuth();
   if (!initialized) return null;
   if (!user) return <Navigate to="/auth" replace />;
+  return <>{children}</>;
+}
+
+/** Admin routes are enforced server-side too — the client guard only avoids
+ *  rendering an area the API would answer 403 for anyway. */
+function RequireAdmin({ children }: { children: ReactNode }) {
+  const { user, initialized } = useAuth();
+  if (!initialized) return null;
+  if (!user) return <Navigate to="/auth" replace />;
+  if (!user.is_admin) return <Navigate to="/app" replace />;
   return <>{children}</>;
 }
 
@@ -29,6 +40,7 @@ export function AppRoutes() {
         <Route path="/motion-lab" element={<MotionLabPage />} />
         <Route path="/motion-lab/:projectId" element={<MotionLabPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
