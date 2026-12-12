@@ -1,0 +1,43 @@
+name: ✨ Feature request
+description: Suggest an idea for TEKA UNIVERSE.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        پیشنهادت ارزشمنده! Thanks for the idea — tell us the problem, not just the solution.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which area?
+      options:
+        - AI generation pipeline
+        - Visual Studio
+        - Motion Laboratory
+        - TEKA Cloud
+        - Marketplace & templates
+        - Billing & credits
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you like to work on this?
+      options:
+        - "No — just suggesting"
+        - "Yes — I can open a PR"
+    validations:
+      required: true
