@@ -205,6 +205,9 @@ CREATE TABLE IF NOT EXISTS publishes (
 CREATE INDEX IF NOT EXISTS idx_publish_project ON publishes(project_id, created_at);
 `);
 
+/* TEKA Cloud — per-publish build diagnostics (spec §8); must run after CREATE TABLE */
+addColumnIfMissing("publishes", "diagnostics", "diagnostics TEXT");
+
 /* ── plans seed (server-enforced, mirrors backend/config/teka.php) ── */
 const PLANS = [
   {

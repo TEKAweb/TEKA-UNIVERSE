@@ -9,7 +9,7 @@ import { useAuth } from "@/stores/auth";
 import { CommandPalette } from "./CommandPalette";
 import { Button } from "@/components/ui/Button";
 import { Badge, Kbd, RingProgress } from "@/components/ui/primitives";
-import { TekaMark } from "@/components/BootScreen";
+import { TekaPrism } from "@/components/Brand";
 import { useHotkey } from "@/hooks";
 import { applyTheme } from "@/design-system/tokens";
 import { cn, initials } from "@/lib/utils";
@@ -86,8 +86,8 @@ export function AppShell() {
     <aside className="flex h-full w-60 flex-col border-e border-line bg-bg-2/60">
       <div className="flex h-16 items-center gap-3 border-b border-line px-5">
         <NavLink to="/" className="group flex items-center gap-2.5 font-display text-sm font-bold tracking-wide">
-          <span className="transition-transform duration-300 group-hover:scale-110">
-            <TekaMark size={26} glow={false} id="sidebar" />
+          <span className="transition-transform duration-500 group-hover:rotate-90 group-hover:scale-110">
+            <TekaPrism size={28} glow={false} aura={false} id="sidebar" />
           </span>
           <span className="tk-gradient-text">TEKA UNIVERSE</span>
         </NavLink>

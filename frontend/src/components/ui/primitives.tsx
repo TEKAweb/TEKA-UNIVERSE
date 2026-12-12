@@ -12,6 +12,7 @@ export function Card({ className, children, ...rest }: { className?: string; chi
 const badgeTones = {
   violet: "bg-violet/15 text-violet-soft border-violet/25",
   cyber: "bg-cyber/15 text-cyber-soft border-cyber/25",
+  gold: "bg-gold/15 text-gold border-gold/30",
   success: "bg-success/15 text-success border-success/25",
   warning: "bg-warning/15 text-warning border-warning/25",
   danger: "bg-danger/15 text-danger border-danger/25",

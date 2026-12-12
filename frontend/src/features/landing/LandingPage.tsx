@@ -8,7 +8,8 @@ import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge, Kbd } from "@/components/ui/primitives";
 import { useMagnetic, useReveal } from "@/hooks";
-import { PALETTES, STYLE_DIRECTIONS, type Palette, type StyleDirection } from "@/lib/engine/registry";
+import { FONT_PAIRS, PALETTES, STYLE_DIRECTIONS, type Palette, type StyleDirection } from "@/lib/engine/registry";
+import { TekaPrism } from "@/components/Brand";
 import { cn, formatNumber } from "@/lib/utils";
 import { t, type Lang } from "./i18n";
 import HeroCanvas from "./HeroCanvas";
@@ -92,14 +93,8 @@ function Anchor({ id, children, className }: { id: string; children: ReactNode; 
 
 function LogoMark({ size = "size-8" }: { size?: string }) {
   return (
-    <span
-      className={cn(
-        "grid shrink-0 place-items-center rounded-lg bg-gradient-to-br from-violet to-cyber font-display font-bold text-white shadow-glow-violet",
-        size,
-      )}
-      aria-hidden
-    >
-      T
+    <span className={cn("grid shrink-0 place-items-center", size)} aria-hidden>
+      <TekaPrism size={30} glow={false} aura={false} id="nav" />
     </span>
   );
 }
@@ -287,10 +282,16 @@ function Hero({ tr, lang }: SectionProps) {
         <div className="absolute -top-32 left-[6%] size-[34rem] rounded-full bg-violet/25 blur-[130px] animate-aurora" />
         <div className="absolute right-[4%] top-1/4 size-[28rem] rounded-full bg-cyber/20 blur-[130px] animate-aurora [animation-delay:-7s]" />
         <div className="absolute bottom-[-12rem] left-[38%] size-[30rem] rounded-full bg-violet-deep/15 blur-[140px] animate-aurora [animation-delay:-13s]" />
+        <div className="absolute left-1/2 top-1/3 size-[22rem] -translate-x-1/2 rounded-full bg-gold/10 blur-[120px] animate-aurora [animation-delay:-3s]" />
         <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-bg" />
       </div>
 
       <div className="flex flex-col items-center gap-6 pb-16 text-center">
+        <Reveal>
+          <div className="animate-float-soft">
+            <TekaPrism size={84} orbit satellite id="hero" />
+          </div>
+        </Reveal>
         <Reveal>
           <span className="tk-glass inline-flex items-center gap-2.5 rounded-full px-4 py-1.5 text-2xs tracking-[0.28em] text-ink-muted">
             <span className="relative flex size-1.5">
@@ -335,6 +336,49 @@ function Hero({ tr, lang }: SectionProps) {
           <ChevronDown className="size-4 animate-bounce" aria-hidden />
         </Anchor>
       </Reveal>
+    </section>
+  );
+}
+
+/* ─────────────────────────── capability ribbon ─────────────────────────── */
+
+const MARQUEE_KEYS: ReadonlyArray<string> = [
+  "mq.1", "mq.2", "mq.3", "mq.4", "mq.5", "mq.6",
+  "mq.7", "mq.8", "mq.9", "mq.10", "mq.11", "mq.12",
+];
+
+/**
+ * BrandMarquee — an infinite ribbon of real platform capabilities.
+ * Every item is a shipped feature; the numbers strip underneath is computed
+ * from the actual design registry, never invented.
+ */
+function BrandMarquee({ tr, lang }: SectionProps) {
+  const numbers: ReadonlyArray<{ value: number; key: string }> = [
+    { value: PIPELINE.length, key: "numbers.stages" },
+    { value: DIRECTIONS.length, key: "numbers.directions" },
+    { value: Object.keys(PALETTES).length, key: "numbers.palettes" },
+    { value: Object.keys(FONT_PAIRS).length, key: "numbers.fonts" },
+  ];
+  return (
+    <section aria-label="Platform capabilities" className="border-y border-line bg-bg-2/40">
+      <div className="lux-marquee-mask overflow-hidden py-5">
+        <div className="lux-marquee-track flex w-max items-center gap-10 px-5">
+          {[...MARQUEE_KEYS, ...MARQUEE_KEYS].map((key, i) => (
+            <span key={i} className="flex items-center gap-10 whitespace-nowrap">
+              <span className="text-sm text-ink-muted">{tr(key)}</span>
+              <span className="inline-block size-1.5 rotate-45 bg-gold/70" aria-hidden />
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-8 gap-y-2 border-t border-line/60 px-6 py-4 text-2xs text-ink-muted">
+        {numbers.map((n) => (
+          <span key={n.key} className="flex items-baseline gap-1.5">
+            <span className="font-display text-base font-semibold tk-gold-text">{formatNumber(n.value, lang)}</span>
+            {tr(n.key)}
+          </span>
+        ))}
+      </div>
     </section>
   );
 }
@@ -517,8 +561,8 @@ function StudioMock({ tr }: { tr: Tr }) {
       </div>
       <div className="tk-glass absolute -top-4 end-8 flex items-center gap-2 rounded-lg px-3 py-1.5 shadow-e2">
         <span className="relative flex size-1.5">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-75" />
-          <span className="relative inline-flex size-1.5 rounded-full bg-success" />
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-gold opacity-75" />
+          <span className="relative inline-flex size-1.5 rounded-full bg-gold" />
         </span>
         <span className="text-2xs text-ink-muted">{tr("studio.mockHint")}</span>
       </div>
@@ -714,11 +758,11 @@ function PricingSection({ tr, lang }: SectionProps) {
             <div
               className={cn(
                 "tk-panel relative flex h-full flex-col gap-5 rounded-2xl p-6 transition-colors",
-                tier.highlight ? "border-violet/40 shadow-glow-violet" : "hover:border-violet/25",
+                tier.highlight ? "border-gold/45 shadow-glow-gold" : "hover:border-violet/25",
               )}
             >
               {tier.highlight ? (
-                <Badge tone="violet" className="absolute -top-3 left-1/2 -translate-x-1/2">
+                <Badge tone="gold" className="absolute -top-3 left-1/2 -translate-x-1/2">
                   {tr("pricing.popular")}
                 </Badge>
               ) : null}
@@ -844,6 +888,7 @@ export default function LandingPage() {
       <SiteNav tr={tr} lang={lang} onToggleLang={toggleLang} />
       <main>
         <Hero tr={tr} lang={lang} />
+        <BrandMarquee tr={tr} lang={lang} />
         <EngineSection tr={tr} lang={lang} />
         <StudioSection tr={tr} lang={lang} />
         <MotionSection tr={tr} lang={lang} />

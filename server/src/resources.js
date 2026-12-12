@@ -2,6 +2,7 @@
 
 import { db, userShape, walletShape, subscriptionShape, refreshAllowance } from "./db.js";
 import { slugify } from "./util.js";
+import { computeCapabilities } from "./capabilities.js";
 
 export function projectShape(row) {
   const manifest = JSON.parse(row.manifest);
@@ -18,6 +19,8 @@ export function projectShape(row) {
     preview_url: row.preview_token ? `/preview/${row.preview_token}` : null,
     theme_direction: row.theme_direction ?? manifest?.theme?.direction ?? null,
     page_count: Array.isArray(manifest?.pages) ? manifest.pages.length : 0,
+    /* spec §4 — what this product genuinely supports, recomputed live */
+    capabilities: computeCapabilities(manifest),
     manifest,
     created_at: row.created_at,
   };

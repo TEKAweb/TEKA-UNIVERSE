@@ -90,21 +90,55 @@ export function executeAgentRun(run, project, userId, approvedStepIds) {
   }
 
   const manifest = JSON.parse(project.manifest);
+
+  // pre-execution baseline — the verification stage measures against this
+  const before = critiqueManifest(manifest);
+  const structureBefore = validateManifest(manifest).length;
+
   const { manifest: next, applied, changes } = applyCriticFixes(manifest, wanted.map((p) => p.code), findings);
   const version = saveManifestVersion(project, next, `TEKA Agent: ${changes.slice(0, 2).join(", ")}${changes.length > 2 ? ` +${changes.length - 2}` : ""}`, userId);
 
+  // step — verify: re-run the critic + structural gate on the result (the agent's "test" stage)
+  const s3 = Date.now();
+  const after = critiqueManifest(next);
+  const structureAfter = validateManifest(next).length;
+  let renderedAfter = 0;
+  for (const page of next.pages) {
+    try {
+      const html = manifestToHtml(next, page.id, { mode: "static" });
+      if (/<\/html>\s*$/i.test(html.trim())) renderedAfter++;
+    } catch { /* counted in findings */ }
+  }
+  const regression = after.score < before.score || structureAfter > structureBefore;
+  const verification = {
+    score_before: before.score,
+    score_after: after.score,
+    structural_errors_before: structureBefore,
+    structural_errors_after: structureAfter,
+    pages_rendered: `${renderedAfter}/${next.pages.length}`,
+    regression,
+  };
+  const verifyDetail = regression
+    ? `REGRESSION: score ${before.score}→${after.score}, structural ${structureBefore}→${structureAfter} — restore version ${version} or re-run the agent`
+    : `verified: score ${before.score}→${after.score}, structural ${structureBefore}→${structureAfter}, ${renderedAfter}/${next.pages.length} pages render`;
+
   const execSteps = [...steps];
   execSteps[execSteps.length - 1] = { key: "execute", ms: Date.now() - t0, detail: `${applied.length} step(s) applied as version ${version}` };
+  execSteps.push({ key: "verify", ms: Date.now() - s3, detail: verifyDetail });
   execSteps.push({ key: "report", ms: 0, detail: changes.join(" · ") || "no changes" });
 
   db.prepare("UPDATE agent_runs SET status = 'completed', finished_at = ?, executed = ?, steps = ? WHERE id = ?")
-    .run(nowIso(), JSON.stringify({ applied, changes, version }), JSON.stringify(execSteps), run.id);
+    .run(nowIso(), JSON.stringify({ applied, changes, version, verification }), JSON.stringify(execSteps), run.id);
 
-  pushActivity(userId, "agent.executed", "project", project.id, { run: run.id, version, applied });
-  pushNotification(userId, "agent_completed", "TEKA Agent finished",
-    `${applied.length} fix(es) applied to "${project.name}" as version ${version}. Review the diff in the Visual Studio.`);
+  pushActivity(userId, "agent.executed", "project", project.id, { run: run.id, version, applied, regression });
+  pushNotification(userId, "agent_completed", regression
+    ? "TEKA Agent finished — regression detected"
+    : "TEKA Agent finished",
+    regression
+      ? `The applied fixes regressed "${project.name}" (score ${before.score}→${after.score}). Version ${version} is saved — restore it in the Visual Studio.`
+      : `${applied.length} fix(es) applied to "${project.name}" as version ${version} (verified: score ${before.score}→${after.score}). Review the diff in the Visual Studio.`);
 
-  return { ok: true, applied, changes, version, steps: execSteps };
+  return { ok: true, applied, changes, version, verification, steps: execSteps };
 }
 
 export function agentRunShape(row) {

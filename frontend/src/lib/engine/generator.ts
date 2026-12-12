@@ -248,7 +248,11 @@ export function generateManifest(input: EngineInput): EngineOutput {
   // secondary pages (about / contact when requested) reuse theme for consistency
   t = t0();
   if (requestedSections.includes("about")) {
-    extraPages.push({ id: uid("pg"), name: language === "fa" ? "درباره ما" : "About", path: "/about", blocks: [blocks[0]!, composeBlocks({ brand, industry, tone, language, direction, requestedSections, audience: "general" }, brand).find((b) => b.type === "about")!, blocks[blocks.length - 1]!] });
+    /* the About page reuses the nav/footer blocks — cloned with fresh ids so
+       the manifest never carries duplicate block ids across pages */
+    const aboutBlock = composeBlocks({ brand, industry, tone, language, direction, requestedSections, audience: "general" }, brand).find((b) => b.type === "about")!;
+    const clone = (b: typeof blocks[number]) => ({ ...b, id: uid("bl") });
+    extraPages.push({ id: uid("pg"), name: language === "fa" ? "درباره ما" : "About", path: "/about", blocks: [clone(blocks[0]!), aboutBlock, clone(blocks[blocks.length - 1]!)] });
   }
   stages.push({ key: "codegen", message: `${extraPages.length + 1} page(s) generated`, ms: Date.now() - t });
 

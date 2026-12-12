@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Sparkles, XCircle } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { GenerationMode, GenerationRun } from "@/lib/types";
 import { useAuth } from "@/stores/auth";
@@ -25,6 +25,7 @@ export default function GeneratePage() {
   const [stages, setStages] = useState<StageUi[]>(initialStages());
   const [run, setRun] = useState<GenerationRun | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const cancelledRef = useRef(false);
 
   useEffect(() => () => { cancelledRef.current = true; }, []);
@@ -38,6 +39,34 @@ export default function GeneratePage() {
     cancelledRef.current = true;
     setPanel(null);
     setStep("brief");
+  };
+
+  /* the server-side cancel endpoint refunds queued runs immediately and
+     running runs are refunded by the worker — no credits are ever lost */
+  const cancelRun = async () => {
+    if (!run || cancelling) return;
+    setCancelling(true);
+    try {
+      const cur = await api.cancelGeneration(run.id);
+      cancelledRef.current = true;
+      void useAuth.getState().refresh();
+      setPanel({
+        kind: cur.status === "canceled" ? "quota" : "error",
+        title: cur.status === "canceled" ? "Run canceled" : `Run ${cur.status}`,
+        message: cur.status === "canceled"
+          ? "The run was canceled before finishing — any credits charged for it are already back in your wallet."
+          : cur.error ?? "The run ended without a result. Credits are refunded automatically.",
+      });
+      setRun(cur);
+    } catch (e) {
+      setPanel({
+        kind: "error",
+        title: "Could not cancel",
+        message: e instanceof ApiError ? e.message : "Unexpected error while canceling — the run may have finished already.",
+      });
+    } finally {
+      setCancelling(false);
+    }
   };
 
   const pollLive = async (id: string) => {
@@ -176,9 +205,22 @@ export default function GeneratePage() {
         <Card className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
             <h2 className="font-display text-lg font-semibold">Pipeline</h2>
-            <span className="font-mono text-2xs text-ink-muted">
-              {genMode.replace(/_/g, " ")} · {cost} cr · balance {formatNumber(balance)}
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-2xs text-ink-muted">
+                {genMode.replace(/_/g, " ")} · {cost} cr · balance {formatNumber(balance)}
+              </span>
+              {run && (run.status === "queued" || run.status === "running") && !panel ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={<XCircle className="size-3.5" />}
+                  onClick={() => void cancelRun()}
+                  disabled={cancelling}
+                >
+                  {cancelling ? "Canceling…" : "Cancel run"}
+                </Button>
+              ) : null}
+            </div>
           </div>
           <StageList stages={stages} />
           {panel ? (

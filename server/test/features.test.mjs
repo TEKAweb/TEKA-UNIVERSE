@@ -27,6 +27,10 @@ const { startAgentRun, executeAgentRun } = await import("../src/agent.js");
 const { importFromFigma, nearestPalette } = await import("../src/figma.js");
 const { validateManifest } = await import("../dist/shared.mjs");
 const { newId, newToken, nowIso } = await import("../src/util.js");
+const { computeCapabilities } = await import("../src/capabilities.js");
+const { validateExtensionManifest, extensionPermissions } = await import("../src/extensions.js");
+const { marketplaceCatalog } = await import("../src/marketplace.js");
+const { providerConfig, withProviderTimeout } = await import("../src/ai/providers.js");
 
 let userId;
 let projectId;
@@ -329,5 +333,187 @@ describe("Figma import (real REST contract, injectable fetch)", () => {
       }),
       (err) => err.figmaStatus === 422 && /no usable frames/i.test(err.message),
     );
+  });
+});
+
+/* ─────────────────────────── capability manifest (spec §4) ─────────────────────────── */
+
+describe("capability manifest — honest product scope", () => {
+  test("records what a static site genuinely supports (and what it does not)", () => {
+    const cap = computeCapabilities(minimalManifest({}));
+    assert.equal(cap.product_type, "static_website");
+    assert.equal(cap.pages, 1);
+    assert.equal(cap.structure.hero, true);
+    assert.equal(cap.structure.footer, true);
+    assert.equal(cap.navigation.kind, "anchor");
+    assert.equal(cap.navigation.entries, 1);
+    assert.equal(cap.responsive.supported, true);
+    assert.equal(cap.hosting.supported, true);
+    assert.equal(cap.hosting.target, "teka-cloud");
+    assert.equal(cap.export.format, "single-file html");
+    for (const [key, feature] of Object.entries(cap.backend_features)) {
+      assert.equal(feature.supported, false, `${key} must be honestly false for a static site`);
+      assert.ok(feature.note.length > 10, "every unsupported capability carries an explanation");
+    }
+    assert.ok(cap.computed_at);
+  });
+
+  test("a Persian manifest reports RTL readiness", () => {
+    const m = minimalManifest({});
+    m.theme.dir = "rtl";
+    m.pages[0].blocks[1].props.headline = "کتابخانه نمونه‌های واقعی";
+    const cap = computeCapabilities(m);
+    assert.equal(cap.i18n.rtl_ready, true);
+    assert.equal(cap.i18n.direction, "rtl");
+    assert.match(cap.i18n.note, /Right-to-left/);
+  });
+});
+
+/* ─────────────────────────── extension manifest validator (spec §12) ─────────────────────────── */
+
+describe("extension manifest validator — the gate before anything loads", () => {
+  const valid = {
+    id: "com.example.tool",
+    name: "Example Tool",
+    version: "1.2.0",
+    engine: ">=1.0.0 <2.0.0",
+    permissions: ["projects:read", "manifest:write"],
+    entrypoints: [{ type: "panel", id: "main" }, { type: "webhook", id: "sync", url: "https://example.com/hook" }],
+  };
+
+  test("a compliant manifest passes", () => {
+    const r = validateExtensionManifest(valid);
+    assert.equal(r.ok, true, r.errors.join("; "));
+    assert.deepEqual(r.errors, []);
+  });
+
+  test("unknown permissions, bad semver and http webhooks are rejected", () => {
+    const r = validateExtensionManifest({
+      ...valid,
+      version: "one",
+      permissions: ["projects:read", "server:root"],
+      entrypoints: [{ type: "webhook", id: "x", url: "http://insecure.example.com" }],
+    });
+    assert.equal(r.ok, false);
+    assert.ok(r.errors.some((e) => /semver/.test(e)));
+    assert.ok(r.errors.some((e) => /server:root/.test(e)));
+    assert.ok(r.errors.some((e) => /https/.test(e)));
+  });
+
+  test("non-objects and empty manifests fail without throwing", () => {
+    assert.equal(validateExtensionManifest(null).ok, false);
+    assert.equal(validateExtensionManifest("nonsense").ok, false);
+    assert.equal(validateExtensionManifest([]).ok, false);
+  });
+
+  test("the permission catalog is closed and documented", () => {
+    const perms = extensionPermissions();
+    assert.equal(perms.length, 4);
+    assert.ok(perms.every((p) => p.scope && p.grants.length > 10));
+  });
+});
+
+/* ─────────────────────────── marketplace catalog (spec §11) ─────────────────────────── */
+
+describe("marketplace — engine-generated, validated templates", () => {
+  test("the curated catalog is real engine output, every entry structurally valid", () => {
+    const catalog = marketplaceCatalog();
+    assert.ok(catalog.length >= 4, `expected the curated set, got ${catalog.length}`);
+    const ids = catalog.map((t) => t.id);
+    assert.equal(new Set(ids).size, ids.length, "template ids are unique");
+    for (const tpl of catalog) {
+      assert.ok(tpl.page_count >= 1, `${tpl.id} has pages`);
+      assert.ok(tpl.block_count >= 3, `${tpl.id} has real blocks`);
+      assert.ok(tpl.preview.palette?.bg, `${tpl.id} exposes a real palette preview`);
+      assert.ok(tpl.preview.pages.length === tpl.page_count);
+    }
+  });
+
+  test("a Persian template ships RTL with Vazirmatn", () => {
+    const fa = marketplaceCatalog().find((t) => t.id === "tpl_persian_cafe");
+    assert.ok(fa, "persian template exists");
+    assert.equal(fa.preview.direction, "rtl");
+    assert.equal(fa.preview.fonts.body, "Vazirmatn");
+  });
+});
+
+/* ─────────────────────────── agent verification stage (spec §7) ─────────────────────────── */
+
+describe("TEKA Agent — post-execution verification", () => {
+  test("execute re-runs the critic + integrity gate and records the verified delta", () => {
+    // fresh project so this test owns its whole run lifecycle
+    const pid = newId("pr");
+    db.prepare(
+      `INSERT INTO projects (id, user_id, name, slug, category, status, tech_stack, manifest, preview_token, created_at, updated_at)
+       VALUES (?, ?, 'Verify Lab', 'verify-lab', 'website', 'draft', '{}', ?, ?, ?, ?)`,
+    ).run(pid, userId, JSON.stringify(minimalManifest({ bad: true })), newToken(), nowIso(), nowIso());
+
+    const projectRow = () => db.prepare("SELECT * FROM projects WHERE id = ?").get(pid);
+    const run = startAgentRun(projectRow(), userId);
+    const result = executeAgentRun(run, projectRow(), userId, run.plan.map((p) => p.id));
+    assert.equal(result.ok, true, result.note ?? "execution failed");
+
+    assert.ok(result.verification, "verification block present");
+    assert.equal(typeof result.verification.score_before, "number");
+    assert.equal(typeof result.verification.score_after, "number");
+    assert.equal(typeof result.verification.regression, "boolean");
+    assert.match(result.verification.pages_rendered, /^\d+\/\d+$/);
+    assert.ok(
+      result.verification.score_after >= result.verification.score_before || !result.verification.regression,
+      "a non-regression run must not claim a worse score",
+    );
+
+    const stored = JSON.parse(db.prepare("SELECT executed FROM agent_runs WHERE id = ?").get(run.id).executed);
+    assert.deepEqual(stored.verification, result.verification);
+    const verifyStep = JSON.parse(db.prepare("SELECT steps FROM agent_runs WHERE id = ?").get(run.id).steps)
+      .find((s) => s.key === "verify");
+    assert.ok(verifyStep, "verify step recorded in the run timeline");
+    assert.ok(verifyStep.detail.length > 10);
+  });
+});
+
+/* ─────────────────────────── provider registry (spec §3D) ─────────────────────────── */
+
+describe("AI provider registry — configuration, timeouts", () => {
+  test("provider config resolves from environment with clamped policy", () => {
+    // this suite pins TEKA_LOCAL_ONLY=1
+    assert.equal(providerConfig().id, "local");
+    const prev = { a: process.env.TEKA_AI_MAX_ATTEMPTS, t: process.env.TEKA_AI_TIMEOUT_MS, m: process.env.TEKA_AI_MODEL };
+    try {
+      process.env.TEKA_LOCAL_ONLY = "0";
+      delete process.env.TEKA_AI_MAX_ATTEMPTS;
+      delete process.env.TEKA_AI_TIMEOUT_MS;
+      delete process.env.TEKA_AI_MODEL;
+      const def = providerConfig();
+      assert.equal(def.id, "zai");
+      assert.equal(def.maxAttempts, 2);
+      assert.equal(def.timeoutMs, 120000);
+      assert.equal(def.model, null);
+
+      process.env.TEKA_AI_MAX_ATTEMPTS = "99";
+      process.env.TEKA_AI_TIMEOUT_MS = "1";
+      process.env.TEKA_AI_MODEL = "glm-4.7";
+      const clamped = providerConfig();
+      assert.equal(clamped.maxAttempts, 6, "attempts clamp to the safe maximum");
+      assert.equal(clamped.timeoutMs, 5000, "timeout clamps to the safe minimum");
+      assert.equal(clamped.model, "glm-4.7");
+    } finally {
+      process.env.TEKA_LOCAL_ONLY = "1";
+      if (prev.a === undefined) delete process.env.TEKA_AI_MAX_ATTEMPTS; else process.env.TEKA_AI_MAX_ATTEMPTS = prev.a;
+      if (prev.t === undefined) delete process.env.TEKA_AI_TIMEOUT_MS; else process.env.TEKA_AI_TIMEOUT_MS = prev.t;
+      if (prev.m === undefined) delete process.env.TEKA_AI_MODEL; else process.env.TEKA_AI_MODEL = prev.m;
+    }
+  });
+
+  test("a provider call that hangs is cut by the timeout — honest error, no eternal wait", async () => {
+    await assert.rejects(
+      () => withProviderTimeout(() => new Promise(() => {/* never settles */}), 40, "intent"),
+      (err) => err.providerTimeout === true && /exceeded 40ms/.test(err.message),
+    );
+  });
+
+  test("a fast provider call passes straight through", async () => {
+    const out = await withProviderTimeout(async () => 42, 1000, "intent");
+    assert.equal(out, 42);
   });
 });

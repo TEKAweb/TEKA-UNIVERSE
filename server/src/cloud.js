@@ -11,6 +11,7 @@ import { authenticate } from "./auth.js";
 import { db, pushActivity, pushNotification } from "./db.js";
 import { newId, newToken, nowIso } from "./util.js";
 import { validateManifest, manifestToHtml } from "../dist/shared.mjs";
+import { critiqueManifest } from "./intelligence.js";
 
 const PUBLISH_CSP = [
   "default-src 'none'",
@@ -52,6 +53,37 @@ export function cloudRoutes() {
     if (errs.length) {
       return res.status(422).json({ message: `Cannot publish an invalid manifest: ${errs[0]}`, code: "invalid_manifest" });
     }
+
+    /* build diagnostics (spec §8): every page must really compile, plus a
+       design-critic snapshot — stored with the publish, returned in history */
+    const t0 = Date.now();
+    const pageChecks = [];
+    for (const page of manifest.pages) {
+      try {
+        const html = manifestToHtml(manifest, page.id, { mode: "static" });
+        pageChecks.push({
+          page: page.name,
+          ok: /<\/html>\s*$/i.test(html.trim()),
+          bytes: html.length,
+        });
+      } catch (err) {
+        return res.status(422).json({
+          message: `Publish blocked — page "${page.name}" failed to compile: ${String(err?.message ?? err).slice(0, 200)}`,
+          code: "build_failed",
+        });
+      }
+    }
+    const critic = critiqueManifest(manifest);
+    const diagnostics = {
+      checked_at: nowIso(),
+      manifest_valid: true,
+      structural_errors: 0,
+      pages: pageChecks,
+      design_score: critic.score,
+      critical_findings: critic.findings.filter((f) => f.severity === "critical").length,
+      duration_ms: Date.now() - t0,
+    };
+
     const last = db.prepare("SELECT MAX(version) AS v FROM project_versions WHERE project_id = ?").get(row.id).v ?? 0;
     const version = last + 1;
     const token = newToken();
@@ -60,8 +92,8 @@ export function cloudRoutes() {
       .run(row.id, version, "Published to TEKA Cloud", JSON.stringify(manifest), now);
     db.prepare("UPDATE publishes SET active = 0 WHERE project_id = ?").run(row.id);
     db.prepare(
-      "INSERT INTO publishes (id, project_id, version, token, active, created_at) VALUES (?, ?, ?, ?, 1, ?)",
-    ).run(newId("pb"), row.id, version, token, now);
+      "INSERT INTO publishes (id, project_id, version, token, active, created_at, diagnostics) VALUES (?, ?, ?, ?, 1, ?, ?)",
+    ).run(newId("pb"), row.id, version, token, now, JSON.stringify(diagnostics));
     db.prepare(
       "UPDATE projects SET published_version = ?, published_token = ?, published_at = ?, status = 'published', updated_at = ? WHERE id = ?",
     ).run(version, token, now, now, row.id);
@@ -73,6 +105,7 @@ export function cloudRoutes() {
       version,
       published_at: now,
       state: "live",
+      diagnostics,
     });
   });
 
@@ -87,6 +120,7 @@ export function cloudRoutes() {
       data: rows.map((p) => ({
         id: p.id, version: p.version, token: p.token, active: Boolean(p.active),
         publish_url: `/p/${p.token}`, published_at: p.created_at,
+        diagnostics: p.diagnostics ? JSON.parse(p.diagnostics) : null,
       })),
       current: row.published_version ?? null,
     });

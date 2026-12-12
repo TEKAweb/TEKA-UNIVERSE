@@ -1,58 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-
-/**
- * TEKA brand mark — the "T" sigil drawn from the Deep Obsidian identity.
- * The stem and the bar are drawn as strokes so the boot sequence can animate
- * them letter-by-letter, exactly like a film title.
- */
-
-export function TekaMark({ size = 64, animated = false, glow = true, id = "teka" }: { size?: number; animated?: boolean; glow?: boolean; id?: string }) {
-  const gradId = `${id}-grad`;
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden className="teka-mark">
-      <defs>
-        {/* userSpaceOnUse: lines have degenerate bounding boxes, objectBoundingBox gradients would not paint */}
-        <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="56" y2="56">
-          <stop offset="0" stopColor="#8657FF" />
-          <stop offset="1" stopColor="#4B9DFF" />
-        </linearGradient>
-        {glow ? (
-          <filter id={`${id}-glow`} x="-60%" y="-60%" width="220%" height="220%">
-            <feGaussianBlur stdDeviation="2.2" result="b" />
-            <feMerge>
-              <feMergeNode in="b" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        ) : null}
-      </defs>
-      <g
-        stroke={`url(#${gradId})`}
-        strokeWidth="7"
-        strokeLinecap="round"
-        filter={glow ? `url(#${id}-glow)` : undefined}
-        style={animated ? ({
-          strokeDasharray: 1,
-          strokeDashoffset: 1,
-          animation: "teka-draw 0.9s cubic-bezier(0.22,1,0.36,1) forwards",
-        } as React.CSSProperties) : undefined}
-      >
-        {/* the bar */}
-        <line
-          x1="17" y1="19" x2="47" y2="19"
-          pathLength={1}
-          style={animated ? { animationDelay: "0.15s" } : undefined}
-        />
-        {/* the stem */}
-        <line
-          x1="32" y1="19" x2="32" y2="47"
-          pathLength={1}
-          style={animated ? { animationDelay: "0.45s" } : undefined}
-        />
-      </g>
-    </svg>
-  );
-}
+import { TekaPrism } from "@/components/Brand";
 
 /* deterministic starfield — same sky on every boot */
 function makeStars(count: number): { x: number; y: number; s: number; d: number; o: number }[] {
@@ -82,9 +29,10 @@ const MAX_MS = 4200;
 
 /**
  * BootScreen — the cinematic entrance of TEKA UNIVERSE.
- * Shows the logo being drawn over a live starfield with a real progress bar
- * (real document load events, never a fake stopwatch claim) and exits with a
- * film-style fade. Honors prefers-reduced-motion by skipping straight in.
+ * The Prism brand mark draws itself over a live starfield while the wordmark
+ * letters land one by one. The progress bar tracks real document load events
+ * (never a fake stopwatch claim) and the curtain exits with a film-style fade.
+ * Honors prefers-reduced-motion by skipping straight in.
  */
 export function BootScreen({ onDone }: { onDone: () => void }) {
   const reduced = useMemo(() => {
@@ -156,6 +104,7 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
       <div className="pointer-events-none absolute inset-0" aria-hidden>
         <div className="absolute -top-40 left-1/2 h-[46rem] w-[46rem] -translate-x-1/2 rounded-full bg-violet/14 blur-[120px] boot-breathe" />
         <div className="absolute bottom-[-14rem] right-[-10rem] h-[36rem] w-[36rem] rounded-full bg-cyber/10 blur-[110px] boot-breathe" style={{ animationDelay: "-6s" }} />
+        <div className="absolute left-1/2 top-1/2 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full bg-gold/10 blur-[90px] boot-bloom" />
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgba(8,9,15,0.85)_100%)]" />
       </div>
 
@@ -177,19 +126,32 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
         ))}
       </div>
 
-      {/* the sigil + wordmark */}
+      {/* the prism + wordmark */}
       <div className="relative z-10 flex flex-col items-center gap-7 px-6 text-center">
         <div className="relative grid place-items-center">
-          {/* orbit ring */}
-          <span className="absolute size-44 rounded-full border border-violet/20 boot-orbit" aria-hidden />
-          <span className="absolute size-44 rounded-full border border-cyber/10" style={{ transform: "scaleX(0.72) rotate(-14deg)" }} aria-hidden />
+          {/* orbit ring + satellite */}
+          <span className="absolute size-44 rounded-full border border-gold/25 boot-ring" aria-hidden />
+          <span className="absolute size-44 rounded-full border border-violet/15" style={{ transform: "scaleX(0.72) rotate(-14deg)" }} aria-hidden />
           <span className="absolute size-1.5 rounded-full bg-cyber shadow-glow-cyber boot-satellite" aria-hidden />
-          <TekaMark size={92} animated id="boot" />
+          {/* gold bloom halo behind the prism */}
+          <span className="absolute size-36 rounded-full bg-gold/12 blur-2xl boot-bloom" style={{ animationDelay: "-2s" }} aria-hidden />
+          <TekaPrism size={104} animated orbit satellite id="boot" />
         </div>
 
         <div className="space-y-2">
-          <h1 className="font-display text-2xl font-bold tracking-[0.42em] text-ivory boot-wordmark ps-[0.42em]">TEKA</h1>
-          <p className="text-2xs font-medium tracking-[0.5em] uppercase text-lavender boot-wordmark boot-delay-1 ps-[0.5em]">UNIVERSE</p>
+          <h1 className="font-display text-3xl font-bold text-ivory boot-wordmark flex gap-[0.42em] justify-center" aria-label="TEKA">
+            {["T", "E", "K", "A"].map((ch, i) => (
+              <span
+                key={i}
+                aria-hidden
+                className="boot-letter inline-block"
+                style={{ animationDelay: `${1.25 + i * 0.09}s` }}
+              >
+                {ch}
+              </span>
+            ))}
+          </h1>
+          <p className="text-2xs font-semibold tracking-[0.5em] uppercase tk-gold-text boot-wordmark boot-delay-1 ps-[0.5em]">UNIVERSE</p>
           <p className="pt-3 text-xs text-lavender/80 boot-fade boot-delay-2">{text("Imagine Anything. Build Everything.", "تصور کن. همه‌چیز را بساز.")}</p>
         </div>
 
@@ -197,7 +159,7 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
         <div className="w-64 space-y-2.5">
           <div className="h-[3px] w-full overflow-hidden rounded-full bg-ivory/10">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-violet to-cyber transition-[width] duration-150 ease-out boot-progress-glow"
+              className="h-full rounded-full bg-gradient-to-r from-gold-deep via-gold to-gold-soft transition-[width] duration-150 ease-out boot-progress-gold"
               style={{ width: `${progress}%` }}
             />
           </div>

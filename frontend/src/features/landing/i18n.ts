@@ -26,6 +26,24 @@ export const dict: Record<Lang, Record<string, string>> = {
     "hero.cta2": "Watch the engine think",
     "hero.scroll": "Scroll",
 
+    /* capability marquee + true numbers */
+    "mq.1": "Prompt → Live Website",
+    "mq.2": "10-Stage Generation Engine",
+    "mq.3": "Visual Studio Editing",
+    "mq.4": "AI Design Critic",
+    "mq.5": "TEKA Agent — plan, approve, execute",
+    "mq.6": "TEKA Cloud Publishing",
+    "mq.7": "Screenshot to Website",
+    "mq.8": "Figma Import",
+    "mq.9": "12 Design Directions",
+    "mq.10": "RTL Native — Persian",
+    "mq.11": "Durable Job Queue",
+    "mq.12": "Honest Credits & Refunds",
+    "numbers.stages": "engine stages",
+    "numbers.directions": "design directions",
+    "numbers.palettes": "curated palettes",
+    "numbers.fonts": "font pairs",
+
     /* engine */
     "engine.eyebrow": "THE ENGINE",
     "engine.title": "Ten stages, from one sentence to a website",
@@ -63,7 +81,7 @@ export const dict: Record<Lang, Record<string, string>> = {
     "studio.f3": "Drag to rearrange with precision",
     "studio.f4": "Full code editing in the Monaco editor",
     "studio.f5": "Undo, redo and complete version history",
-    "studio.mockHint": "live canvas",
+    "studio.mockHint": "concept preview — the real studio is inside the app",
     "studio.inspector": "inspector",
     "studio.undoHint": "undo / redo",
 
@@ -170,6 +188,24 @@ export const dict: Record<Lang, Record<string, string>> = {
     "hero.cta2": "تماشای اندیشیدن موتور",
     "hero.scroll": "اسکرول",
 
+    /* نوار قابلیت‌ها و اعداد واقعی */
+    "mq.1": "پرامپت → وب‌سایت زنده",
+    "mq.2": "موتور تولید ۱۰ مرحله‌ای",
+    "mq.3": "ویرایش در استودیوی بصری",
+    "mq.4": "منتقد طراحی با هوش مصنوعی",
+    "mq.5": "ایجنت TEKA — برنامه، تأیید، اجرا",
+    "mq.6": "انتشار در TEKA Cloud",
+    "mq.7": "اسکرین‌شات به وب‌سایت",
+    "mq.8": "ورود از فیگما",
+    "mq.9": "۱۲ سبک طراحی",
+    "mq.10": "راست‌به‌چپ مادرزاد — فارسی",
+    "mq.11": "صف کاری بادوام",
+    "mq.12": "اعتبار و بازپرداخت منصفانه",
+    "numbers.stages": "مرحله موتور",
+    "numbers.directions": "سبک طراحی",
+    "numbers.palettes": "پالت منتخب",
+    "numbers.fonts": "جفت فونت",
+
     /* engine */
     "engine.eyebrow": "موتور تولید",
     "engine.title": "ده مرحله، از یک جمله تا یک وب‌سایت",
@@ -207,7 +243,7 @@ export const dict: Record<Lang, Record<string, string>> = {
     "studio.f3": "جابه‌جایی دقیق با درگ",
     "studio.f4": "ویرایش کامل کد در ادیتور موناکو",
     "studio.f5": "واگرد، ازنو و تاریخچه‌ی کامل نسخه‌ها",
-    "studio.mockHint": "بوم زنده",
+    "studio.mockHint": "پیش‌نمایش مفهومی — استودیوی واقعی داخل اپلیکیشن است",
     "studio.inspector": "پنل تنظیم",
     "studio.undoHint": "واگرد / ازنو",
 

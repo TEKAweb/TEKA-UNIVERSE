@@ -145,7 +145,7 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
     return (
       <aside className="w-72 shrink-0 overflow-y-auto border-s border-line bg-bg-2/40">
         <Section title="Theme">
-          <ThemeSummary theme={manifest.theme} />
+          <ThemeSummary theme={manifest.theme} manifest={manifest} />
           <p className="text-2xs leading-relaxed text-ink-muted">Select a block on the canvas to edit its content, spacing and motion.</p>
         </Section>
       </aside>

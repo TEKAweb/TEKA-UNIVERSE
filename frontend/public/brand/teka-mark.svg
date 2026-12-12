@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none" role="img" aria-label="TEKA UNIVERSE mark">
+  <defs>
+    <linearGradient id="au" gradientUnits="userSpaceOnUse" x1="14" y1="10" x2="82" y2="86">
+      <stop offset="0" stop-color="#F7DF9A"/>
+      <stop offset="0.5" stop-color="#E6BC5F"/>
+      <stop offset="1" stop-color="#A87B24"/>
+    </linearGradient>
+    <radialGradient id="aura" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#8657FF" stop-opacity="0.30"/>
+      <stop offset="0.55" stop-color="#4B9DFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#08090F" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="1.7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <circle cx="48" cy="48" r="46" fill="url(#aura)"/>
+  <path d="M48 10 L86 48 L48 86 L10 48 Z" stroke="url(#au)" stroke-width="2.4" stroke-linejoin="round" filter="url(#glow)"/>
+  <path d="M48 20 L78 48 L48 78 L18 48 Z" stroke="#F7DF9A" stroke-opacity="0.16" stroke-width="1"/>
+  <g stroke="url(#au)" stroke-width="7.5" stroke-linecap="round" filter="url(#glow)">
+    <line x1="31" y1="36" x2="65" y2="36"/>
+    <line x1="48" y1="36" x2="48" y2="62"/>
+  </g>
+  <circle cx="48" cy="10" r="2" fill="#F7DF9A"/>
+  <circle cx="86" cy="48" r="2" fill="#F7DF9A"/>
+  <circle cx="48" cy="86" r="2" fill="#F7DF9A"/>
+  <circle cx="10" cy="48" r="2" fill="#F7DF9A"/>
+</svg>

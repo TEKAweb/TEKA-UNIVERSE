@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none" role="img" aria-label="TEKA">
+  <defs>
+    <linearGradient id="fav-au" gradientUnits="userSpaceOnUse" x1="14" y1="10" x2="82" y2="86">
+      <stop offset="0" stop-color="#F7DF9A"/>
+      <stop offset="0.5" stop-color="#E6BC5F"/>
+      <stop offset="1" stop-color="#A87B24"/>
+    </linearGradient>
+  </defs>
+  <rect width="96" height="96" rx="22" fill="#08090F"/>
+  <rect x="1" y="1" width="94" height="94" rx="21" stroke="#A7A2BC" stroke-opacity="0.16"/>
+  <path d="M48 22 L74 48 L48 74 L22 48 Z" stroke="url(#fav-au)" stroke-width="2.2" stroke-linejoin="round"/>
+  <g stroke="url(#fav-au)" stroke-width="6.5" stroke-linecap="round">
+    <line x1="34" y1="41" x2="62" y2="41"/>
+    <line x1="48" y1="41" x2="48" y2="62"/>
+  </g>
+  <circle cx="48" cy="22" r="1.8" fill="#F7DF9A"/>
+  <circle cx="74" cy="48" r="1.8" fill="#F7DF9A"/>
+  <circle cx="48" cy="74" r="1.8" fill="#F7DF9A"/>
+  <circle cx="22" cy="48" r="1.8" fill="#F7DF9A"/>
+</svg>

@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" fill="none" role="img" aria-label="TEKA UNIVERSE — AI Product Creation Platform">
+  <defs>
+    <linearGradient id="b-au" gradientUnits="userSpaceOnUse" x1="152" y1="46" x2="312" y2="272">
+      <stop offset="0" stop-color="#F7DF9A"/>
+      <stop offset="0.5" stop-color="#E6BC5F"/>
+      <stop offset="1" stop-color="#A87B24"/>
+    </linearGradient>
+    <radialGradient id="b-neb1" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#8657FF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#8657FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b-neb2" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#4B9DFF" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#4B9DFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b-halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#E6BC5F" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#E6BC5F" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b-shine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="b-hair" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#E6BC5F" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#E6BC5F" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#E6BC5F" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="b-glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="2.4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="b-prismclip"><path d="M232 46 L360 174 L232 302 L104 174 Z"/></clipPath>
+    <style>
+      .st { fill: #F5F5FA; animation: b-tw 3.4s ease-in-out infinite; }
+      @keyframes b-tw { 0%,100% { opacity: .14; } 50% { opacity: .85; } }
+      .draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: b-draw 1.4s cubic-bezier(.22,1,.36,1) forwards; }
+      @keyframes b-draw { to { stroke-dashoffset: 0; } }
+      .node { opacity: 0; animation: b-pop .5s cubic-bezier(.34,1.56,.64,1) forwards; }
+      @keyframes b-pop { 0% { opacity: 0; transform: scale(0); } 60% { opacity: 1; transform: scale(1.6); } 100% { opacity: 1; transform: scale(1); } }
+      .shine { animation: b-sweep 6s ease-in-out 2.2s infinite; }
+      @keyframes b-sweep { 0% { transform: translateX(-140px) skewX(-18deg); opacity: 0; } 10% { opacity: .9; } 22% { transform: translateX(150px) skewX(-18deg); opacity: 0; } 100% { transform: translateX(150px) skewX(-18deg); opacity: 0; } }
+      .orbiter { animation: b-orbit 10s linear infinite; transform-origin: 232px 174px; }
+      @keyframes b-orbit { to { transform: rotate(360deg); } }
+      .word { opacity: 0; animation: b-in .8s cubic-bezier(.22,1,.36,1) forwards; }
+      @keyframes b-in { from { opacity: 0; transform: translateY(12px); filter: blur(5px); } to { opacity: 1; transform: none; filter: blur(0); } }
+      .halo { animation: b-bloom 7s ease-in-out infinite; }
+      @keyframes b-bloom { 0%,100% { opacity: .55; transform: scale(1); } 50% { opacity: 1; transform: scale(1.06); } }
+      .chip { animation: b-chip .7s ease forwards; opacity: 0; }
+      @keyframes b-chip { to { opacity: 1; } }
+      .tag { fill: #A7A2BC; font: 500 17px ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: .16em; }
+      .feat { fill: #A7A2BC; font: 500 14px ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: .05em; }
+      .big { fill: #F5F5FA; font: 700 84px ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: .30em; }
+      .uni { fill: #E6BC5F; font: 600 19px ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: .58em; animation: b-uni 5s ease-in-out 2.6s infinite; }
+      @keyframes b-uni { 0%,100% { opacity: .78; } 50% { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .st,.draw,.node,.shine,.orbiter,.word,.halo,.chip,.uni { animation: none !important; opacity: 1 !important; stroke-dashoffset: 0 !important; } }
+    </style>
+  </defs>
+
+  <rect width="1200" height="320" fill="#08090F"/>
+  <rect x="0.5" y="0.5" width="1199" height="319" stroke="#A7A2BC" stroke-opacity="0.14"/>
+  <ellipse cx="240" cy="120" rx="300" ry="190" fill="url(#b-neb1)"/>
+  <ellipse cx="1020" cy="240" rx="280" ry="170" fill="url(#b-neb2)"/>
+
+  <g>
+    <circle class="st" cx="470" cy="52" r="1.4" style="animation-delay:.2s"/>
+    <circle class="st" cx="560" cy="120" r="1.1" style="animation-delay:1.1s"/>
+    <circle class="st" cx="640" cy="60" r="1.6" style="animation-delay:2.3s"/>
+    <circle class="st" cx="740" cy="140" r="1.2" style="animation-delay:.7s"/>
+    <circle class="st" cx="830" cy="70" r="1.4" style="animation-delay:1.9s"/>
+    <circle class="st" cx="905" cy="180" r="1.1" style="animation-delay:2.8s"/>
+    <circle class="st" cx="985" cy="95" r="1.5" style="animation-delay:.4s"/>
+    <circle class="st" cx="1080" cy="150" r="1.2" style="animation-delay:1.5s"/>
+    <circle class="st" cx="1140" cy="60" r="1.4" style="animation-delay:2.1s"/>
+    <circle class="st" cx="520" cy="250" r="1.3" style="animation-delay:.9s"/>
+    <circle class="st" cx="700" cy="265" r="1.2" style="animation-delay:1.7s"/>
+    <circle class="st" cx="880" cy="270" r="1.5" style="animation-delay:.3s"/>
+    <circle class="st" cx="1060" cy="255" r="1.1" style="animation-delay:2.5s"/>
+    <circle class="st" cx="415" cy="170" r="1.0" style="animation-delay:1.3s"/>
+    <circle class="st" cx="980" cy="180" r="1.0" style="animation-delay:3.1s"/>
+  </g>
+
+  <!-- the prism -->
+  <g class="halo" style="transform-origin:232px 174px">
+    <circle cx="232" cy="174" r="130" fill="url(#b-halo)"/>
+  </g>
+  <circle cx="232" cy="174" r="126" stroke="#A7A2BC" stroke-opacity="0.20" stroke-width="1" stroke-dasharray="3 8"/>
+  <g class="orbiter"><circle cx="232" cy="48" r="3" fill="#4B9DFF"/></g>
+  <g class="orbiter" style="animation-duration:16s; animation-direction:reverse">
+    <circle cx="232" cy="62" r="1.8" fill="#8657FF"/>
+  </g>
+  <path class="draw" d="M232 46 L360 174 L232 302 L104 174 Z" stroke="url(#b-au)" stroke-width="3" stroke-linejoin="round" pathLength="1" filter="url(#b-glow)"/>
+  <path class="draw" style="animation-delay:.5s; animation-duration:1.1s" d="M232 68 L338 174 L232 280 L126 174 Z" stroke="#F7DF9A" stroke-opacity="0.16" stroke-width="1" pathLength="1"/>
+  <g stroke="url(#b-au)" stroke-width="11" stroke-linecap="round" filter="url(#b-glow)">
+    <line class="draw" style="animation-delay:.7s" x1="196" y1="134" x2="268" y2="134" pathLength="1"/>
+    <line class="draw" style="animation-delay:1.05s" x1="232" y1="134" x2="232" y2="214" pathLength="1"/>
+  </g>
+  <g fill="#F7DF9A">
+    <circle class="node" style="animation-delay:1.35s; transform-origin:232px 46px" cx="232" cy="46" r="3"/>
+    <circle class="node" style="animation-delay:1.43s; transform-origin:360px 174px" cx="360" cy="174" r="3"/>
+    <circle class="node" style="animation-delay:1.51s; transform-origin:232px 302px" cx="232" cy="302" r="3"/>
+    <circle class="node" style="animation-delay:1.59s; transform-origin:104px 174px" cx="104" cy="174" r="3"/>
+  </g>
+  <g clip-path="url(#b-prismclip)">
+    <rect class="shine" x="196" y="30" width="26" height="288" fill="url(#b-shine)"/>
+  </g>
+
+  <!-- wordmark -->
+  <text class="big word" style="animation-delay:1.5s" x="430" y="182">TEKA</text>
+  <text class="uni word" style="animation-delay:1.9s" x="434" y="222">UNIVERSE</text>
+  <rect class="word" style="animation-delay:2.2s" x="433" y="238" width="330" height="1.5" fill="url(#b-hair)"/>
+  <text class="tag word" style="animation-delay:2.35s" x="433" y="268">Imagine Anything. Build Everything.</text>
+
+  <!-- capability chips -->
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <g class="chip" style="animation-delay:2.6s">
+      <rect x="433" y="282" width="86" height="22" rx="11" stroke="#E6BC5F" stroke-opacity="0.4" fill="#E6BC5F" fill-opacity="0.08"/>
+      <text class="feat" x="447" y="297">AI Builder</text>
+    </g>
+    <g class="chip" style="animation-delay:2.72s">
+      <rect x="527" y="282" width="112" height="22" rx="11" stroke="#8657FF" stroke-opacity="0.45" fill="#8657FF" fill-opacity="0.10"/>
+      <text class="feat" x="541" y="297">Visual Studio</text>
+    </g>
+    <g class="chip" style="animation-delay:2.84s">
+      <rect x="647" y="282" width="106" height="22" rx="11" stroke="#4B9DFF" stroke-opacity="0.45" fill="#4B9DFF" fill-opacity="0.10"/>
+      <text class="feat" x="661" y="297">Design Critic</text>
+    </g>
+    <g class="chip" style="animation-delay:2.96s">
+      <rect x="761" y="282" width="96" height="22" rx="11" stroke="#E6BC5F" stroke-opacity="0.4" fill="#E6BC5F" fill-opacity="0.08"/>
+      <text class="feat" x="775" y="297">TEKA Cloud</text>
+    </g>
+    <g class="chip" style="animation-delay:3.08s">
+      <rect x="865" y="282" width="92" height="22" rx="11" stroke="#8657FF" stroke-opacity="0.45" fill="#8657FF" fill-opacity="0.10"/>
+      <text class="feat" x="879" y="297">TEKA Agent</text>
+    </g>
+  </g>
+
+  <text class="word" style="animation-delay:3.2s; fill:#5F5B73; font:600 12px ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing:.34em" x="1044" y="298">MADE FOR TECHNOLOGY</text>
+</svg>

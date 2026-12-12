@@ -18,6 +18,7 @@ import { notificationRoutes } from "./notifications.js";
 import { previewRoutes } from "./preview.js";
 import { cloudRoutes, publicCloudRoutes } from "./cloud.js";
 import { aiRoutes } from "./ai-routes.js";
+import { marketplaceRoutes } from "./marketplace.js";
 import { allPlans } from "./db.js";
 import { nowIso } from "./util.js";
 import { recoverOrphans, startQueueWorker, pokeQueue } from "./queue.js";
@@ -66,6 +67,7 @@ api.use("/projects", cloudRoutes()); // publish / publishes / rollback / domains
 api.use("/generations", generationRoutes());
 api.use("/notifications", notificationRoutes());
 api.use("/ai", aiRoutes());
+api.use("/marketplace", marketplaceRoutes());
 api.get("/health", (_req, res) => res.json({ ok: true, time: nowIso(), plans: allPlans().length }));
 app.use("/api/v1", api);
 

@@ -86,6 +86,24 @@ export interface ProjectCard {
 export interface ProjectFull extends ProjectCard {
   manifest: import("./manifest").Manifest;
   created_at: string;
+  capabilities?: ProjectCapabilities;
+}
+
+/* spec §4 — honest record of what the generated product supports (server-computed) */
+export interface ProjectCapabilities {
+  product_type: string;
+  generated_with: string;
+  pages: number;
+  page_paths: string[];
+  structure: { hero: boolean; footer: boolean; sections: number };
+  navigation: { supported: boolean; kind: string; entries: number };
+  interactions: { anchor_navigation: boolean; hover_states: boolean; scroll_animations: boolean; animation_blocks: number };
+  responsive: { supported: boolean; preview_devices: string[] };
+  i18n: { language: string; direction: string; rtl_ready: boolean; note: string };
+  backend_features: Record<string, { supported: boolean; note: string }>;
+  hosting: { supported: boolean; target: string; kind: string; url_kind: string };
+  export: { supported: boolean; format: string; external_dependencies: string };
+  computed_at: string;
 }
 
 export interface ProjectVersion {
@@ -203,12 +221,35 @@ export interface AgentRun {
   findings: CriticFinding[];
   plan: AgentPlanStep[];
   steps: { key: string; ms: number; detail: string }[];
-  executed: { applied: string[]; changes: string[]; version?: number; note?: string } | null;
+  executed: {
+    applied: string[]; changes: string[]; version?: number; note?: string;
+    verification?: AgentVerification | null;
+  } | null;
   created_at: string;
   finished_at: string | null;
 }
 
+/* post-execution re-validation the agent runs against its own result (§7) */
+export interface AgentVerification {
+  score_before: number;
+  score_after: number;
+  structural_errors_before: number;
+  structural_errors_after: number;
+  pages_rendered: string;
+  regression: boolean;
+}
+
 /* ── TEKA Cloud ── */
+export interface PublishDiagnostics {
+  checked_at: string;
+  manifest_valid: boolean;
+  structural_errors: number;
+  pages: { page: string; ok: boolean; bytes: number }[];
+  design_score: number;
+  critical_findings: number;
+  duration_ms: number;
+}
+
 export interface PublishRecord {
   id: string;
   version: number;
@@ -216,6 +257,7 @@ export interface PublishRecord {
   active: boolean;
   publish_url: string;
   published_at: string;
+  diagnostics: PublishDiagnostics | null;
 }
 
 export interface PublishResult {
@@ -223,6 +265,7 @@ export interface PublishResult {
   version: number;
   published_at: string;
   state: string;
+  diagnostics?: PublishDiagnostics;
 }
 
 export interface Paginated<T> {
@@ -253,4 +296,22 @@ export interface ApiErrorShape {
   code?: string;
   errors?: Record<string, string[]>;
   status: number;
+}
+
+/* ── Marketplace (spec §11) ── */
+export interface MarketplaceTemplate {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  style_direction: string;
+  page_count: number;
+  block_count: number;
+  preview: {
+    palette: { bg: string; text: string; accent: string; muted: string; mode: string };
+    fonts: { display: string; body: string };
+    radius: number;
+    direction: "ltr" | "rtl";
+    pages: { name: string; blocks: string[] }[];
+  };
 }

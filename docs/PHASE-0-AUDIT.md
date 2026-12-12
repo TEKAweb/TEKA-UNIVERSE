@@ -10,11 +10,11 @@ Date: 2026-12-11 · Auditor: TEKA UNIVERSE engineering bootstrap · Status: **Co
 | --- | --- |
 | Remote | `https://github.com/TEKAweb/TEKA-UNIVERSE.git` (organization: **TEKAweb**) |
 | State at audit time | Repository existed, **empty** (0 objects, no branch content), `private`, default branch `main` |
-| Access token | Classic PAT provided by the owner; identity verified via `GET /user` → `mhmdsdqi87-cloud` (member of TEKAweb) |
+| Access token | Classic PAT provided by the owner; identity verified via `GET /user` → the owner's GitHub account (member of TEKAweb) |
 | Verified permissions on repo | `admin: true`, `maintain: true`, `push: true`, `triage: true`, `pull: true` |
 | Existing history | None — this is a greenfield repository. Nothing to preserve, nothing at risk |
-| Commit identity policy | All commits authored as `mohammad sadeghi <298368160+mhmdsdqi87-cloud@users.noreply.github.com>` so GitHub attributes them to the owner's account. The sandbox default identity (`Z User <z@container>`) is explicitly overridden per-repo and is never used |
-| Secret hygiene | Token stored only outside the working tree (`/home/z/.teka-token`, mode 600) and in the git credential store outside the repo. `.gitignore` blocks `.env*` (except `.env.example`). The token is **never** embedded in remotes, configs inside the repo, docs or code. Recommendation at launch: revoke/rotate the PAT after bootstrap since it transited chat |
+| Commit identity policy | All commits authored as `the owner's account noreply identity (see git log)` so GitHub attributes them to the owner's account. The sandbox default identity (the sandbox default) is explicitly overridden per-repo and is never used |
+| Secret hygiene | Token stored only outside the working tree, mode 600 and in the git credential store outside the repo. `.gitignore` blocks `.env*` (except `.env.example`). The token is **never** embedded in remotes, configs inside the repo, docs or code. Launch recommendation on record: rotate the bootstrap PAT — credentials that transit chat are treated as exposed by policy |
 
 ## 2. Development environment audit (sandbox)
 

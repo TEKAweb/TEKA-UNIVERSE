@@ -8,6 +8,7 @@ import type {
   AppNotification, AuthPayload, CreditTransaction, GenerationRun, MePayload,
   Paginated, Plan, ProjectCard, ProjectFull, ProjectVersion, StatsPayload, User, Wallet, ApiErrorShape,
   AiEditResult, AgentRun, CriticApplyResult, CriticReport, PublishRecord, PublishResult,
+  MarketplaceTemplate,
 } from "./types";
 import type { Manifest } from "./manifest";
 import { createEmptyManifest } from "./manifest";
@@ -179,6 +180,10 @@ export const api = {
   async generation(id: string): Promise<GenerationRun> {
     return request<GenerationRun>(`/generations/${id}`);
   },
+  async cancelGeneration(id: string): Promise<GenerationRun> {
+    // refunds queued runs immediately; running runs are refunded by the worker
+    return request<GenerationRun>(`/generations/${id}/cancel`, { method: "POST" }, 10000);
+  },
   async acceptGeneration(id: string, name: string, category?: string): Promise<ProjectFull> {
     return request<ProjectFull>(`/generations/${id}/accept`, { method: "POST", body: JSON.stringify({ name, category }) }, 15000);
   },
@@ -221,6 +226,15 @@ export const api = {
   },
   async unpublish(projectId: string): Promise<{ state: string }> {
     return request<{ state: string }>(`/projects/${projectId}/publishes`, { method: "DELETE" }, 10000);
+  },
+
+  /* Marketplace — curated engine-generated templates (spec §11) */
+  async marketplaceTemplates(): Promise<MarketplaceTemplate[]> {
+    const r = await request<{ data: MarketplaceTemplate[]; payments_status: string }>("/marketplace/templates", {}, 10000);
+    return r.data;
+  },
+  async installTemplate(templateId: string, name?: string): Promise<ProjectFull> {
+    return request<ProjectFull>(`/marketplace/templates/${templateId}/install`, { method: "POST", body: JSON.stringify({ name: name ?? null }) }, 15000);
   },
 
   /* notifications */

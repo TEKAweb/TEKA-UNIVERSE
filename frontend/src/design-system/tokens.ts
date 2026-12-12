@@ -14,6 +14,9 @@ export const palette = {
   cyberDeep: "#1E66F5",
   ivory: "#F5F5FA",
   lavender: "#A7A2BC",
+  gold: "#E6BC5F",
+  goldSoft: "#F7DF9A",
+  goldDeep: "#A87B24",
   success: "#2ECC8F",
   warning: "#F5C518",
   danger: "#E5486B",
@@ -36,6 +39,7 @@ export const elevation = {
   e4: "0 24px 80px -12px rgb(0 0 0 / 0.55)",
   glowViolet: "0 0 0 1px rgb(134 87 255 / 0.35), 0 8px 40px -6px rgb(134 87 255 / 0.45)",
   glowCyber: "0 0 0 1px rgb(75 157 255 / 0.35), 0 8px 40px -6px rgb(75 157 255 / 0.45)",
+  glowGold: "0 0 0 1px rgb(230 188 95 / 0.40), 0 8px 44px -6px rgb(230 188 95 / 0.42)",
 } as const;
 
 export const motion = {

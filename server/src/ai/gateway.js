@@ -19,6 +19,7 @@ import {
 } from "../../dist/shared.mjs";
 import { contrastRatio, detectScript, extractJson, nowIso } from "../util.js";
 import { runLocalPipeline } from "./local.js";
+import { providerConfig, withProviderTimeout } from "./providers.js";
 
 const STAGE_KEYS = [
   "intent", "requirements", "page_plan", "design_system", "components",
@@ -56,6 +57,7 @@ class Gateway {
     this.stages = STAGE_KEYS.map((key) => ({ key, status: "pending", ms: 0 }));
     this.zai = null;
     this.aborted = false;
+    this.provider = providerConfig(); // §3D — resolved from configuration, never hardcoded
   }
 
   /* DB accessors */
@@ -77,7 +79,7 @@ class Gateway {
     ).run(this.runId, stage, message, level, payload ? JSON.stringify(payload) : null, nowIso());
   }
 
-  async llmJson(stage, userPrompt, validate, { maxAttempts = 2, vision = false } = {}) {
+  async llmJson(stage, userPrompt, validate, { maxAttempts, vision = false } = {}) {
     if (!this.zai) {
       try {
         this.zai = await ZAI.create();
@@ -87,8 +89,9 @@ class Gateway {
         throw unreachable;
       }
     }
+    const attempts = maxAttempts ?? this.provider.maxAttempts;
     let lastError = null;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
       if (this.isCanceled()) throw new Error("canceled");
       const t0 = Date.now();
       try {
@@ -104,12 +107,10 @@ class Gateway {
               { role: "assistant", content: SYSTEM },
               { role: "user", content: userPrompt },
             ];
-        const completion = vision
-          ? await this.zai.chat.completions.createVision({ messages, thinking: { type: "disabled" } })
-          : await this.zai.chat.completions.create({
-              messages,
-              thinking: { type: "disabled" },
-            });
+        const call = vision
+          ? () => this.zai.chat.completions.createVision({ messages, thinking: { type: "disabled" } })
+          : () => this.zai.chat.completions.create({ messages, thinking: { type: "disabled" } });
+        const completion = await withProviderTimeout(call, this.provider.timeoutMs, stage);
         const content = completion.choices?.[0]?.message?.content ?? "";
         if (!content.trim()) throw new Error("empty model reply");
         this.modelName = completion.model ?? this.modelName;
@@ -129,7 +130,7 @@ class Gateway {
         this.event(stage, `attempt ${attempt} rejected: ${String(err.message ?? err).slice(0, 180)}`, "warning");
       }
     }
-    throw new Error(`${stage}: model output failed validation after ${maxAttempts} attempts — ${String(lastError?.message ?? lastError).slice(0, 200)}`);
+    throw new Error(`${stage}: model output failed validation after ${attempts} attempts — ${String(lastError?.message ?? lastError).slice(0, 200)}`);
   }
 
   /* ─────────────────────────── stage: intent ─────────────────────────── */
@@ -254,6 +255,8 @@ class Gateway {
         if (local.ok) return { ok: true, driver: "teka-local-v1" };
         throw new Error(local.error ?? "local pipeline failed");
       }
+
+      this.event("provider", `provider ${this.provider.id} · timeout ${this.provider.timeoutMs}ms · max attempts ${this.provider.maxAttempts}${this.provider.model ? ` · model override requested: ${this.provider.model}` : ""}`);
 
       const intent = await this.runStage("intent", () => this.stageIntent());
       await this.runStage("requirements", async () => {
