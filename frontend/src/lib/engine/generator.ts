@@ -263,9 +263,46 @@ export function generateManifest(input: EngineInput): EngineOutput {
     pages: [{ id: uid("pg"), name: language === "fa" ? "خانه" : "Home", path: "/", blocks }, ...extraPages],
     assets: [],
   };
+
+  // refinement: real cross-page navigation — multi-page sites link their pages
+  // together instead of leaving every nav item as an in-page anchor
+  let crossLinks = 0;
+  if (manifest.pages.length > 1) {
+    const others = manifest.pages.filter((p) => p.path !== "/");
+    const linkTo = (path: string) => path === "/about" ? (language === "fa" ? "درباره ما" : "About") : (language === "fa" ? "صفحه" : "Page");
+    for (const nav of manifest.pages.flatMap((p) => p.blocks.filter((b) => b.type === "nav"))) {
+      const links = Array.isArray(nav.props.links) ? nav.props.links : [];
+      nav.props.links = links.map((l) => {
+        const target = others.find((p) => `#${p.path.slice(1)}` === l.href);
+        if (target) { crossLinks++; return { ...l, href: target.path }; }
+        return l;
+      });
+    }
+    const homeNav = manifest.pages[0].blocks.find((b) => b.type === "nav");
+    if (homeNav) {
+      const links = Array.isArray(homeNav.props.links) ? homeNav.props.links : [];
+      for (const p of others) {
+        if (!links.some((l) => l.href === p.path)) {
+          links.push({ label: linkTo(p.path), href: p.path });
+          crossLinks++;
+        }
+      }
+      homeNav.props.links = links;
+    }
+    for (const p of others) {
+      const nav = p.blocks.find((b) => b.type === "nav");
+      if (!nav) continue;
+      const links = Array.isArray(nav.props.links) ? nav.props.links : [];
+      if (!links.some((l) => l.href === "/")) {
+        links.unshift({ label: language === "fa" ? "خانه" : "Home", href: "/" });
+        crossLinks++;
+      }
+      nav.props.links = links;
+    }
+  }
   stages.push({ key: "compile", message: "structure validated", ms: Date.now() - t });
 
-  stages.push({ key: "refinement", message: language === "fa" ? "پرداخت نهایی اعمال شد" : "polish applied", ms: 0 });
+  stages.push({ key: "refinement", message: crossLinks > 0 ? `${crossLinks} cross-page link(s) wired` : (language === "fa" ? "پرداخت نهایی اعمال شد" : "polish applied"), ms: 0 });
 
   return {
     manifest,

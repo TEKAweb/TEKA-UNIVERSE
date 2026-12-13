@@ -12,6 +12,9 @@ export interface RenderOptions {
   mode?: RenderMode;
   selectedId?: string | null;
   showSelection?: boolean;
+  /** URL base prepended to internal page links ("/about" → "<linkBase>/about")
+   *  so multi-page sites stay navigable from preview/published URLs. */
+  linkBase?: string;
 }
 
 /* ─────────────────────────── Motion presets (Motion Lab parity) ─────────────────────────── */
@@ -171,14 +174,22 @@ function esc(s: unknown): string {
 function items(b: Block) { return Array.isArray(b.props.items) ? b.props.items : []; }
 function tiers(b: Block) { return Array.isArray(b.props.tiers) ? b.props.tiers : []; }
 
-function renderNav(b: Block, theme: Theme): string {
+/** Rewrites an internal page path onto the serving base (preview / published). */
+function pageHref(href: unknown, linkBase: string | undefined): string {
+  const raw = String(href ?? "#");
+  if (!linkBase) return esc(raw);
+  if (raw === "#" || !raw.startsWith("/")) return esc(raw);
+  return esc(`${linkBase.replace(/\/+$/, "")}${raw}`);
+}
+
+function renderNav(b: Block, theme: Theme, opts?: RenderOptions): string {
   const links = Array.isArray(b.props.links) ? b.props.links : [];
   return `<header style="position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)">
 <div class="wrap" style="display:flex;align-items:center;justify-content:space-between;height:64px">
-  <a href="#" class="tk-display" style="font-weight:700;font-size:18px"><span style="color:var(--accent)">◆</span> ${esc(b.props.headline)}</a>
+  <a href="${pageHref("#", opts?.linkBase)}" class="tk-display" style="font-weight:700;font-size:18px"><span style="color:var(--accent)">◆</span> ${esc(b.props.headline)}</a>
   <nav style="display:flex;gap:24px;align-items:center" aria-label="Main">
-    ${links.map((l) => `<a href="${esc(l.href)}" class="tk-muted" style="font-size:14px;font-weight:500">${esc(l.label)}</a>`).join("")}
-    ${b.props.cta ? `<a href="#" class="tk-btn tk-primary" style="padding:9px 18px;font-size:14px">${esc(b.props.cta)}</a>` : ""}
+    ${links.map((l) => `<a href="${pageHref(l.href, opts?.linkBase)}" class="tk-muted" style="font-size:14px;font-weight:500">${esc(l.label)}</a>`).join("")}
+    ${b.props.cta ? `<a href="${pageHref("#", opts?.linkBase)}" class="tk-btn tk-primary" style="padding:9px 18px;font-size:14px">${esc(b.props.cta)}</a>` : ""}
   </nav>
 </div></header>`;
 }
@@ -305,17 +316,17 @@ function renderVideo(b: Block): string {
 </div></section>`;
 }
 
-function renderFooter(b: Block): string {
+function renderFooter(b: Block, theme: Theme, opts?: RenderOptions): string {
   const links = Array.isArray(b.props.links) ? b.props.links : [];
   return `<footer style="padding:40px 0;border-top:1px solid var(--line);background:var(--surface)">
 <div class="wrap" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
   <span class="tk-display" style="font-weight:700"><span style="color:var(--accent)">◆</span> ${esc(b.props.headline)}</span>
-  <nav style="display:flex;gap:20px">${links.map((l) => `<a href="${esc(l.href)}" class="tk-muted" style="font-size:13.5px">${esc(l.label)}</a>`).join("")}</nav>
+  <nav style="display:flex;gap:20px">${links.map((l) => `<a href="${pageHref(l.href, opts?.linkBase)}" class="tk-muted" style="font-size:13.5px">${esc(l.label)}</a>`).join("")}</nav>
   <span class="tk-muted" style="font-size:13px" data-teka-text="subline">${esc(b.props.subline)}</span>
 </div></footer>`;
 }
 
-const RENDERERS: Record<Block["type"], (b: Block, t: Theme) => string> = {
+const RENDERERS: Record<Block["type"], (b: Block, t: Theme, o?: RenderOptions) => string> = {
   nav: renderNav, hero: renderHero, logos: renderLogos, features: renderFeatures, stats: renderStats,
   testimonials: renderTestimonials, cta: renderCta, about: renderAbout, gallery: renderGallery,
   pricing: renderPricing, faq: renderFaq, team: renderTeam, bloglist: renderBlog, contact: renderContact,
@@ -326,7 +337,7 @@ const RENDERERS: Record<Block["type"], (b: Block, t: Theme) => string> = {
 
 function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssAcc: string[]): string {
   const renderer = RENDERERS[b.type] ?? renderCta;
-  const inner = renderer(b, theme);
+  const inner = renderer(b, theme, opts);
   const styleAttr = b.styles.paddingY ? ` style="--py:${b.styles.paddingY}px"` : "";
 
   if (b.animation) {
@@ -354,7 +365,7 @@ function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssA
 }
 
 export function renderPage(page: Page, manifest: Manifest, options: RenderOptions = {}): string {
-  const opts: Required<RenderOptions> = { mode: "interactive", selectedId: null, showSelection: true, ...options };
+  const opts: Required<RenderOptions> = { mode: "interactive", selectedId: null, showSelection: true, linkBase: "", ...options };
   const css: string[] = [];
   const body = page.blocks.map((b) => renderBlock(b, manifest.theme, opts, css)).join("\n");
   const isInteractive = opts.mode === "interactive";
