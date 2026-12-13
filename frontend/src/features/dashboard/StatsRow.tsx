@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { StatsPayload } from "@/lib/types";
 import { Button } from "@/components/ui/Button";
 import { Card, EmptyState, ProgressBar, RingProgress, Skeleton } from "@/components/ui/primitives";
-import { clamp, formatNumber } from "@/lib/utils";
+import { clamp, cn, formatNumber } from "@/lib/utils";
 
 interface Props {
   stats: StatsPayload | null;
@@ -11,6 +11,30 @@ interface Props {
   error: string | null;
   locale: string;
   onRetry: () => void;
+}
+
+/** v1.5 — 14-day generation rhythm, straight from the runs table (real data,
+    honest zeros for quiet days). Pure CSS bars, no chart library. */
+function TrendSpark({ data }: { data: { date: string; count: number }[] }) {
+  const max = Math.max(1, ...data.map((d) => d.count));
+  return (
+    <div className="mt-3 flex items-end gap-1" role="img" aria-label="Generations per day, last 14 days">
+      {data.map((d, i) => (
+        <div key={d.date} className="group relative flex-1">
+          <div
+            className={cn(
+              "w-full rounded-t-sm transition-all duration-500 motion-safe:animate-rise-in",
+              d.count > 0 ? "bg-violet/70 group-hover:bg-violet" : "bg-ink-muted/20",
+            )}
+            style={{ height: `${Math.max(3, (d.count / max) * 26)}px`, animationDelay: `${i * 30}ms` }}
+          />
+          <span className="pointer-events-none absolute -top-6 start-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-2xs opacity-0 shadow-e2 transition-opacity group-hover:opacity-100">
+            {d.count} · {d.date.slice(5)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function CardShell({ label, sub, icon, children }: { label: string; sub?: ReactNode; icon?: ReactNode; children: ReactNode }) {
@@ -72,8 +96,9 @@ export function StatsRow({ stats, loading, error, locale, onRetry }: Props) {
         <p className="mt-2 font-display text-2xl font-bold">{formatNumber(s.projects_count, locale)}</p>
       </CardShell>
 
-      <CardShell label="Generations this month" icon={<Sparkles className="size-4" />} sub="AI runs since the last cycle reset">
+      <CardShell label="Generations this month" icon={<Sparkles className="size-4" />} sub="real runs per day, last 14 days">
         <p className="mt-2 font-display text-2xl font-bold">{formatNumber(s.generations_this_month, locale)}</p>
+        {s.generations_last_14_days?.length ? <TrendSpark data={s.generations_last_14_days} /> : null}
       </CardShell>
 
       <CardShell

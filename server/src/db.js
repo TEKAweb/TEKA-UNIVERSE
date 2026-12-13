@@ -252,6 +252,42 @@ CREATE TABLE IF NOT EXISTS external_db_watermarks (
 );
 `);
 
+/* GitHub OAuth (v1.5) — "Sign in with GitHub": durable identity link plus the
+   authenticated star check the star-gate docs promised. The upstream access
+   token stays server-side (never serialized to clients, never mirrored to the
+   external database) and is used solely to verify repository stars. */
+addColumnIfMissing("users", "github_id", "github_id TEXT");
+addColumnIfMissing("users", "github_access_token", "github_access_token TEXT");
+addColumnIfMissing("users", "github_login_at", "github_login_at TEXT");
+
+/* Personalization studio (v1.5) — appearance beyond dark/light: a named color
+   theme preset plus strictly validated UI preferences (density, font scale,
+   motion intensity). Unknown shapes are rejected server-side, not trusted. */
+addColumnIfMissing("users", "theme_preset", "theme_preset TEXT");
+addColumnIfMissing("users", "ui_prefs", "ui_prefs TEXT");
+
+/* Dashboard (v1.5) — pinned projects surface first in the workspace list. */
+addColumnIfMissing("projects", "pinned", "pinned INTEGER NOT NULL DEFAULT 0");
+
+/* OAuth handshake storage — short-lived, single-use, hashed at rest. */
+db.exec(`
+CREATE TABLE IF NOT EXISTS github_oauth_states (
+  state_hash TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  intent TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_states_expiry ON github_oauth_states(expires_at);
+CREATE TABLE IF NOT EXISTS github_exchange_codes (
+  code_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_exchange_expiry ON github_exchange_codes(expires_at);
+`);
+
 /* ── plans seed (server-enforced, mirrors backend/config/teka.php) ── */
 const PLANS = [
   {
@@ -324,12 +360,35 @@ export function userRow(id) {
 }
 
 export function userShape(row) {
+  let uiPrefs = null;
+  try { uiPrefs = row.ui_prefs ? JSON.parse(row.ui_prefs) : null; } catch { uiPrefs = null; }
   return {
     id: row.id, name: row.name, email: row.email, locale: row.locale, theme: row.theme,
     avatar_color: row.avatar_color, is_admin: Boolean(row.is_admin), created_at: row.created_at,
     github_username: row.github_username ?? null,
     github_star_verified_at: row.github_star_verified_at ?? null,
+    /* v1.5 — personalization studio; github_access_token is deliberately NOT
+       exposed: server-side secret, never serialized to any client. */
+    theme_preset: row.theme_preset ?? null,
+    ui_prefs: uiPrefs,
   };
+}
+
+/* ── GitHub OAuth (v1.5) — identity link helpers ── */
+
+export function findUserByGithubId(githubId) {
+  if (!githubId) return null;
+  return db.prepare("SELECT * FROM users WHERE github_id = ?").get(String(githubId)) ?? null;
+}
+
+export function linkGithubIdentity(userId, { githubId, username, accessToken, at }) {
+  db.prepare(
+    "UPDATE users SET github_id = ?, github_username = ?, github_access_token = ?, github_login_at = ?, updated_at = ? WHERE id = ?",
+  ).run(String(githubId), username, accessToken ?? null, at, nowIso(), userId);
+}
+
+export function findUserByEmail(email) {
+  return db.prepare("SELECT * FROM users WHERE email = ? COLLATE NOCASE").get(email) ?? null;
 }
 
 export function walletShape(userId) {

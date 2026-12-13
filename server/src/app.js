@@ -20,6 +20,7 @@ import { cloudRoutes, publicCloudRoutes } from "./cloud.js";
 import { aiRoutes } from "./ai-routes.js";
 import { marketplaceRoutes } from "./marketplace.js";
 import { starGateRoutes } from "./stargate.js";
+import { githubOAuthRoutes } from "./github-oauth.js";
 import { adminRoutes } from "./admin.js";
 import { startExternalDbScheduler } from "./externaldb.js";
 import { allPlans } from "./db.js";
@@ -62,6 +63,7 @@ api.use((req, res, next) => {
   next();
 });
 api.use("/auth", authRoutes());
+api.use("/auth/github", githubOAuthRoutes()); // Sign in with GitHub (v1.5)
 api.use("/me", meRoutes());
 api.use("/me", starGateRoutes());
 api.use("/plans", planRoutes());

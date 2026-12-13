@@ -13,6 +13,7 @@ export function projectShape(row) {
     description: row.description ?? null,
     category: row.category,
     status: row.status,
+    pinned: Boolean(row.pinned ?? 0),
     tech_stack: JSON.parse(row.tech_stack ?? "{}"),
     updated_at: row.updated_at,
     last_opened_at: row.last_opened_at ?? null,

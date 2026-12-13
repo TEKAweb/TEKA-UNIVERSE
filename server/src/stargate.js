@@ -19,7 +19,10 @@
 import { Router } from "express";
 import rateLimit from "./ratelimit.js";
 import { authenticate } from "./auth.js";
-import { isStarLocked, unlockFreePlan, userRow, userShape, walletShape, subscriptionShape, refreshAllowance } from "./db.js";
+import {
+  isStarLocked, unlockFreePlan, userRow, userShape, walletShape,
+  subscriptionShape, refreshAllowance,
+} from "./db.js";
 
 export const STAR_REPO = process.env.TEKA_STAR_REPO ?? "TEKAweb/TEKA-UNIVERSE";
 const STAR_REPO_URL = `https://github.com/${STAR_REPO}`;
@@ -93,6 +96,35 @@ export function __setStarChecker(fn) {
   upstreamChecker = fn ?? defaultChecker;
 }
 
+/** v1.5 — OAuth-linked accounts verify through their own GitHub session:
+ *  GET /user/starred/{owner}/{repo} answers 204 (starred) / 404 (not). The
+ *  username-scan spoofing path does not exist here — the identity IS GitHub's.
+ *  TEKA_STAR_FIXTURE applies here too (test-only seam, same convention). */
+async function tokenChecker(accessToken) {
+  const fixture = process.env.TEKA_STAR_FIXTURE;
+  if (fixture) return { verdict: fixture };
+  const headers = {
+    "Accept": "application/vnd.github+json",
+    "User-Agent": "TEKA-UNIVERSE/star-gate",
+    "Authorization": `Bearer ${accessToken}`,
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(`https://api.github.com/user/starred/${STAR_REPO}`, {
+      method: "GET", signal: controller.signal, headers,
+    });
+  } catch {
+    return { verdict: "unreachable" };
+  } finally {
+    clearTimeout(timer);
+  }
+  if (res.status === 204) return { verdict: "starred" };
+  if (res.status === 404) return { verdict: "not_starred" };
+  return { verdict: "unreachable", status: res.status };
+}
+
 async function checkStar(username) {
   const key = username.toLowerCase();
   const hit = cache.get(key);
@@ -125,10 +157,16 @@ export function starGateRoutes() {
     });
   });
 
-  /** Verify a GitHub username against the repository's stargazers. */
+  /** Verify a GitHub username against the repository's stargazers.
+   *  v1.5 — OAuth-linked accounts verify via their authenticated session
+   *  instead (spoof-proof); the username parameter is then informational. */
   r.post("/github-star/verify", rateLimit("star"), async (req, res) => {
-    const username = String(req.body?.username ?? "").trim();
-    if (!GITHUB_USER_RE.test(username)) {
+    const row = userRow(req.user.id);
+    const linkedToken = row?.github_access_token ?? null;
+    const requested = String(req.body?.username ?? "").trim();
+    let username = requested;
+
+    if (!linkedToken && !GITHUB_USER_RE.test(username)) {
       return res.status(422).json({
         message: "That does not look like a GitHub username (letters, digits and single hyphens, max 39 characters).",
         code: "validation_failed",
@@ -146,7 +184,10 @@ export function starGateRoutes() {
       });
     }
 
-    const out = await checkStar(username);
+    const out = linkedToken
+      ? await tokenChecker(linkedToken)
+      : await checkStar(username);
+    if (linkedToken) username = user?.github_username ?? username;
     if (out.verdict === "unreachable") {
       return res.status(502).json({
         message: "GitHub did not answer the star check (rate limit or outage) — nothing was decided. Try again in a minute.",

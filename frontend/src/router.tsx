@@ -4,6 +4,7 @@ import { useAuth } from "@/stores/auth";
 import type { ReactNode } from "react";
 import LandingPage from "@/features/landing/LandingPage";
 import AuthPage from "@/features/auth/AuthPage";
+import GithubCompletePage from "@/features/auth/GithubCompletePage";
 import DashboardPage from "@/features/dashboard/DashboardPage";
 import GeneratePage from "@/features/generate/GeneratePage";
 import StudioPage from "@/features/studio/StudioPage";
@@ -33,6 +34,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/auth" element={<AuthPage />} />
+      <Route path="/auth/github/complete" element={<GithubCompletePage />} />
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route path="/app" element={<DashboardPage />} />
         <Route path="/generate" element={<GeneratePage />} />

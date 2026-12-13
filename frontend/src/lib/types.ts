@@ -1,5 +1,7 @@
 /** TEKA UNIVERSE — API contracts (mirrors backend FormRequests / Resources, docs/API.md). */
 
+import type { UiPrefs } from "@/design-system/themes";
+
 export type Locale = "en" | "fa";
 export type ThemeMode = "dark" | "light" | "system";
 
@@ -14,6 +16,9 @@ export interface User {
   created_at: string;
   github_username: string | null;
   github_star_verified_at: string | null;
+  /* v1.5 — personalization studio (ui_prefs object; access token never leaves the server) */
+  theme_preset: string | null;
+  ui_prefs: UiPrefs | null;
 }
 
 export interface Wallet {
@@ -77,6 +82,7 @@ export interface WorkspaceStats {
   credits_balance: number;
   storage_used_kb: number;
   recent_activity: ActivityItem[];
+  generations_last_14_days: { date: string; count: number }[];
 }
 
 export interface ActivityItem {
@@ -98,6 +104,7 @@ export interface ProjectCard {
   description: string | null;
   category: ProjectCategory;
   status: ProjectStatus;
+  pinned?: boolean;
   tech_stack: Record<string, string>;
   updated_at: string;
   last_opened_at: string | null;

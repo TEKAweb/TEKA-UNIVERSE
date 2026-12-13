@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Archive, ArchiveRestore, Copy, ExternalLink, Layers, MoreVertical, Pencil, Trash2,
+  Archive, ArchiveRestore, Copy, ExternalLink, Layers, MoreVertical, Pencil, Pin, PinOff, Trash2,
 } from "lucide-react";
 import type { ProjectCard as ProjectCardType, ProjectStatus } from "@/lib/types";
 import { ApiError } from "@/lib/api";
@@ -69,6 +69,10 @@ export function ProjectCard({ project, index, onMutated }: Props) {
       onSelect: () => { setNameInput(project.name); setRenameOpen(true); },
     },
     { label: "Duplicate", icon: <Copy className="size-3.5" />, onSelect: () => void runAction("Duplicate", () => useProjects.getState().duplicate(project.id), "Project duplicated") },
+    /* v1.5 — pinning is the dashboard's spotlight: pinned projects surface first */
+    project.pinned
+      ? { label: "Unpin", icon: <PinOff className="size-3.5" />, onSelect: () => void runAction("Unpin", () => useProjects.getState().setPinned(project.id, false), "Project unpinned") }
+      : { label: "Pin to top", icon: <Pin className="size-3.5" />, onSelect: () => void runAction("Pin", () => useProjects.getState().setPinned(project.id, true), "Project pinned to top") },
     project.status === "archived"
       ? { label: "Unarchive", icon: <ArchiveRestore className="size-3.5" />, onSelect: () => void runAction("Unarchive", () => useProjects.getState().archive(project.id, false), "Project unarchived") }
       : { label: "Archive", icon: <Archive className="size-3.5" />, onSelect: () => void runAction("Archive", () => useProjects.getState().archive(project.id, true), "Project archived") },
@@ -97,11 +101,18 @@ export function ProjectCard({ project, index, onMutated }: Props) {
           navigate(`/studio/${project.id}`);
         }}
         className={cn(
-          "group tk-spotlight animate-rise-in cursor-pointer overflow-hidden rounded-xl border border-line bg-surface/70 transition-all duration-200 ease-standard hover:-translate-y-1 hover:border-violet/40 hover:shadow-e3",
+          "group tk-spotlight motion-safe:animate-rise-in cursor-pointer overflow-hidden rounded-xl border bg-surface/70 transition-all duration-200 ease-standard hover:-translate-y-1 hover:border-violet/40 hover:shadow-e3",
+          project.pinned && "border-gold/40 shadow-glow-gold",
           busy && "pointer-events-none opacity-60",
         )}
         style={{ animationDelay: `${index * 40}ms` }}
       >
+        {/* pinned marker — gold, breathing, unmistakably deliberate */}
+        {project.pinned ? (
+          <span className="absolute end-4 top-4 z-10 grid size-7 place-items-center rounded-full border border-gold/50 bg-obsidian/70 text-gold motion-safe:animate-glow-breathe" title="Pinned to top">
+            <Pin className="size-3.5" aria-hidden />
+          </span>
+        ) : null}
         {/* deterministic mini-render: direction palette + block skeleton bars */}
         <div
           className="relative h-28 overflow-hidden"
@@ -152,6 +163,7 @@ export function ProjectCard({ project, index, onMutated }: Props) {
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <Badge tone="violet">{project.category}</Badge>
             <Badge tone={STATUS_TONE[project.status]}>{project.status}</Badge>
+            {project.pinned ? <Badge tone="gold"><Pin className="size-2.5" /> pinned</Badge> : null}
             {tech.map(([key, value]) => (
               <span key={key} className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-2xs text-ink-muted">
                 {value}

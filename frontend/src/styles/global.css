@@ -45,7 +45,7 @@ body {
 }
 
 ::selection {
-  background: rgb(134 87 255 / 0.35);
+  background: rgb(var(--tk-primary) / 0.35);
   color: inherit;
 }
 
@@ -68,7 +68,7 @@ body {
 
 /* Focus rings — accessible and consistent */
 :where(a, button, input, textarea, select, [tabindex]):focus-visible {
-  outline: 2px solid rgb(134 87 255 / 0.7);
+  outline: 2px solid rgb(var(--tk-primary) / 0.7);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -78,19 +78,13 @@ body {
     @apply bg-surface/70 backdrop-blur-xl border border-line;
   }
   .tk-gradient-text {
-    background: linear-gradient(100deg, #f5f5fa 20%, #8657ff 55%, #4b9dff 85%);
+    background: linear-gradient(100deg, rgb(var(--tk-ink)) 20%, rgb(var(--tk-primary)) 55%, rgb(var(--tk-secondary)) 85%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
   }
   [dir="rtl"] .tk-gradient-text {
-    background: linear-gradient(100deg, #f5f5fa 20%, #4b9dff 55%, #8657ff 85%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  [data-theme="light"] .tk-gradient-text {
-    background: linear-gradient(100deg, #101321 20%, #5b34c4 55%, #1e66f5 85%);
+    background: linear-gradient(100deg, rgb(var(--tk-ink)) 20%, rgb(var(--tk-secondary)) 55%, rgb(var(--tk-primary)) 85%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -114,14 +108,11 @@ body {
     inset: 0;
     border-radius: inherit;
     padding: 1px;
-    background: linear-gradient(180deg, rgb(134 87 255 / 0.45), rgb(75 157 255 / 0.12) 45%, rgb(167 162 188 / 0.10));
+    background: linear-gradient(180deg, rgb(var(--tk-primary) / 0.45), rgb(var(--tk-secondary) / 0.12) 45%, rgb(var(--tk-ink-muted) / 0.10));
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
     pointer-events: none;
-  }
-  [data-theme="light"] .tk-lux-glass::before {
-    background: linear-gradient(180deg, rgb(91 52 196 / 0.35), rgb(30 102 245 / 0.10) 45%, rgb(16 19 33 / 0.08));
   }
   /* mouse-tracked spotlight — set --mx/--my on pointermove (useSpotlight) */
   .tk-spotlight {
@@ -133,7 +124,7 @@ body {
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgb(134 87 255 / 0.14), transparent 65%);
+    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgb(var(--tk-primary) / 0.14), transparent 65%);
     opacity: 0;
     transition: opacity 0.45s ease;
     pointer-events: none;
@@ -152,11 +143,11 @@ body {
     right: 0;
     bottom: -1px;
     height: 1px;
-    background: linear-gradient(90deg, transparent, rgb(134 87 255 / 0.5), rgb(75 157 255 / 0.5), transparent);
+    background: linear-gradient(90deg, transparent, rgb(var(--tk-primary) / 0.5), rgb(var(--tk-secondary) / 0.5), transparent);
     pointer-events: none;
   }
   [dir="rtl"] .tk-hairline-glow::after {
-    background: linear-gradient(270deg, transparent, rgb(134 87 255 / 0.5), rgb(75 157 255 / 0.5), transparent);
+    background: linear-gradient(270deg, transparent, rgb(var(--tk-primary) / 0.5), rgb(var(--tk-secondary) / 0.5), transparent);
   }
 }
 
@@ -182,9 +173,9 @@ body {
     inset: -20%;
     z-index: -2;
     background:
-      radial-gradient(38rem 38rem at 12% 8%, rgb(134 87 255 / 0.075), transparent 60%),
-      radial-gradient(34rem 34rem at 88% 20%, rgb(75 157 255 / 0.06), transparent 60%),
-      radial-gradient(40rem 40rem at 50% 110%, rgb(134 87 255 / 0.05), transparent 62%);
+      radial-gradient(38rem 38rem at 12% 8%, rgb(var(--tk-primary) / 0.075), transparent 60%),
+      radial-gradient(34rem 34rem at 88% 20%, rgb(var(--tk-secondary) / 0.06), transparent 60%),
+      radial-gradient(40rem 40rem at 50% 110%, rgb(var(--tk-primary) / 0.05), transparent 62%);
     animation: aurora-drift 26s ease-in-out infinite;
     pointer-events: none;
   }
@@ -298,7 +289,7 @@ body {
   animation: boot-caption-slide 0.3s ease both;
 }
 .boot-progress-gold {
-  box-shadow: 0 0 14px rgb(230 188 95 / 0.55), 0 0 4px rgb(247 223 154 / 0.65);
+  box-shadow: 0 0 14px rgb(var(--tk-accent) / 0.55), 0 0 4px rgb(var(--tk-accent-soft) / 0.65);
 }
 .boot-exit {
   opacity: 0;
@@ -317,7 +308,7 @@ body {
    Luxury brand utilities — gold accents + marquee ribbon
    ───────────────────────────────────────────────────────────── */
 .tk-gold-text {
-  background: linear-gradient(96deg, #f7df9a 0%, #e6bc5f 38%, #c99a38 62%, #f7df9a 100%);
+  background: linear-gradient(96deg, rgb(var(--tk-accent-soft)) 0%, rgb(var(--tk-accent)) 38%, rgb(var(--tk-accent-deep)) 62%, rgb(var(--tk-accent-soft)) 100%);
   background-size: 200% auto;
   -webkit-background-clip: text;
   background-clip: text;
@@ -328,7 +319,7 @@ body {
   to { background-position: 200% center; }
 }
 .tk-gold-hairline {
-  background: linear-gradient(90deg, transparent, rgb(230 188 95 / 0.55), transparent);
+  background: linear-gradient(90deg, transparent, rgb(var(--tk-accent) / 0.55), transparent);
 }
 @keyframes lux-marquee-x {
   from { transform: translateX(0); }
@@ -374,4 +365,54 @@ body {
     transform: none;
     transition: none;
   }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Personalization Studio (v1.5) — density, motion level, theme flow
+   The color preset itself is applied as inline CSS variables by
+   applyAppearance(); these rules implement the non-color prefs.
+   ───────────────────────────────────────────────────────────── */
+:root {
+  /* Tailwind spacing is rem-based: scaling the root font rescales the whole
+     rhythm without touching text sizes (those are px-driven via --tk-font-scale). */
+  --tk-density: 1;
+}
+html {
+  font-size: calc(16px * var(--tk-density));
+}
+[data-density="compact"] {
+  --tk-density: 0.94;
+}
+[data-density="spacious"] {
+  --tk-density: 1.07;
+}
+
+/* Motion levels — vivid (default extra life), standard, calm, minimal. */
+[data-motion="minimal"] *,
+[data-motion="minimal"] *::before,
+[data-motion="minimal"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+[data-motion="minimal"] body::before {
+  display: none;
+}
+[data-motion="calm"] body::before {
+  animation: none;
+  opacity: 0.55;
+}
+[data-motion="calm"] .animate-aurora,
+[data-motion="calm"] .animate-float-soft,
+[data-motion="calm"] .animate-float-fast,
+[data-motion="calm"] .animate-drift,
+[data-motion="calm"] .animate-glow-breathe,
+[data-motion="calm"] .animate-sheen {
+  animation: none !important;
+}
+
+/* Gentle crossfade when switching color presets — no layout jank. */
+body {
+  transition: background-color 0.35s ease, color 0.35s ease;
 }

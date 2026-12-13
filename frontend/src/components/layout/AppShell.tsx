@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge, Kbd, RingProgress } from "@/components/ui/primitives";
 import { TekaPrism } from "@/components/Brand";
 import { useHotkey } from "@/hooks";
-import { applyTheme } from "@/design-system/tokens";
+import { applyAppearance } from "@/design-system/tokens";
 import { cn, initials } from "@/lib/utils";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -78,7 +78,7 @@ export function AppShell() {
   const location = useLocation();
 
   useHotkey({ key: "n", meta: true }, () => navigate("/generate"));
-  useEffect(() => { applyTheme(themeMode); }, [themeMode]);
+  useEffect(() => { applyAppearance({ mode: themeMode }); }, [themeMode]);
   useEffect(() => { setSidebarOpen(false); setNotificationsOpen(false); }, [location.pathname, setSidebarOpen, setNotificationsOpen]);
 
   const credits = wallet?.balance ?? 0;
@@ -178,7 +178,7 @@ export function AppShell() {
               <div className="flex items-center gap-2 ps-2 border-s border-line">
                 <span
                   className="grid size-8 place-items-center rounded-full text-xs font-bold text-white"
-                  style={{ background: `linear-gradient(135deg, ${user.avatar_color}, #4B9DFF)` }}
+                  style={{ background: `linear-gradient(135deg, ${user.avatar_color}, rgb(var(--tk-secondary)))` }}
                   aria-label={user.name}
                 >
                   {initials(user.name)}

@@ -20,6 +20,7 @@ interface ProjectsState {
   rename: (id: string, name: string) => Promise<void>;
   archive: (id: string, archived: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  setPinned: (id: string, pinned: boolean) => Promise<void>;
 }
 
 export const useProjects = create<ProjectsState>((set, get) => ({
@@ -63,6 +64,11 @@ export const useProjects = create<ProjectsState>((set, get) => ({
   },
   remove: async (id) => {
     await api.deleteProject(id);
+    await get().load();
+  },
+  /* v1.5 — pinned projects float to the top of the workspace (server-side ordering) */
+  setPinned: async (id, pinned) => {
+    await api.setProjectPinned(id, pinned);
     await get().load();
   },
 }));

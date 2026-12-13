@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { FolderKanban, FolderPlus, Plus, RefreshCw, Search, Sparkles } from "lucide-react";
+import { FolderKanban, FolderPlus, Plus, RefreshCw, Search, Settings2, Sparkles, Waves } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { StatsPayload } from "@/lib/types";
 import { useAuth } from "@/stores/auth";
@@ -98,12 +98,17 @@ export default function DashboardPage() {
         </div>
       ) : null}
 
-      {/* welcome hero */}
-      <section className="relative overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-violet/12 via-surface/60 to-cyber/10 p-6 lg:p-8">
-        <div className="pointer-events-none absolute -end-20 -top-24 size-64 rounded-full bg-violet/20 blur-3xl" aria-hidden />
+      {/* welcome hero — ambient aurora + date + quick actions */}
+      <section className="tk-spotlight relative overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-violet/12 via-surface/60 to-cyber/10 p-6 lg:p-8">
+        <div className="pointer-events-none absolute -end-20 -top-24 size-64 rounded-full bg-violet/20 blur-3xl motion-safe:animate-aurora" aria-hidden />
+        <div className="pointer-events-none absolute -bottom-24 start-10 size-56 rounded-full bg-cyber/15 blur-3xl motion-safe:animate-aurora [animation-delay:-9s]" aria-hidden />
         <div className="relative">
           <div className="flex items-center gap-2">
             <p className="text-xs font-medium uppercase tracking-widest text-ink-muted">Workspace</p>
+            <span className="h-px w-8 bg-gradient-to-r from-violet/60 to-transparent" aria-hidden />
+            <p className="text-xs text-ink-muted">
+              {new Date().toLocaleDateString(locale === "fa" ? "fa-IR" : "en-US", { weekday: "long", month: "long", day: "numeric" })}
+            </p>
           </div>
           <h1 className="mt-2 font-display text-3xl font-bold lg:text-4xl">
             Good {greeting()}, <span className="tk-gradient-text">{firstName}</span>
@@ -113,6 +118,12 @@ export default function DashboardPage() {
             <Button icon={<Plus className="size-4" />} onClick={() => setCreateOpen(true)}>New project</Button>
             <Button variant="outline" icon={<Sparkles className="size-4" />} onClick={() => navigate("/generate")}>
               Generate with AI
+            </Button>
+            <Button variant="outline" icon={<Waves className="size-4" />} onClick={() => navigate("/motion-lab")}>
+              Motion Lab
+            </Button>
+            <Button variant="ghost" icon={<Settings2 className="size-4" />} onClick={() => navigate("/settings")}>
+              Appearance
             </Button>
           </div>
         </div>
@@ -221,6 +232,12 @@ export default function DashboardPage() {
               ))}
             </div>
           )}
+
+          {list.length > 0 ? (
+            <p className="mt-3 text-2xs text-ink-muted">
+              Pinned projects always float to the top — use the card menu to pin what matters.
+            </p>
+          ) : null}
         </section>
 
         {/* recent activity */}

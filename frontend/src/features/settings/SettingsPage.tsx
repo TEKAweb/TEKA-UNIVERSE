@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/Modal";
 import { ProfileSection } from "./ProfileSection";
+import { AppearanceSection } from "./AppearanceSection";
+import { GithubConnectionSection } from "./GithubConnectionSection";
 import { SubscriptionSection } from "./SubscriptionSection";
 import { CreditsSection } from "./CreditsSection";
 import { NotificationsSection } from "./NotificationsSection";
@@ -30,6 +32,16 @@ export default function SettingsPage() {
       <section aria-labelledby="settings-profile">
         <SectionHeading id="settings-profile" title="Profile" hint="Identity, locale, theme and avatar." />
         <ProfileSection />
+      </section>
+
+      <section aria-labelledby="settings-appearance">
+        <SectionHeading id="settings-appearance" title="Appearance" hint="32 color themes, layout density, text size and motion — synced to your account." />
+        <AppearanceSection />
+      </section>
+
+      <section aria-labelledby="settings-github">
+        <SectionHeading id="settings-github" title="GitHub" hint="Sign-in, identity link and the repository star that unlocks your Free plan." />
+        <GithubConnectionSection />
       </section>
 
       <section aria-labelledby="settings-subscription">

@@ -13,6 +13,7 @@ import type {
   ExternalDbStatus, ExternalDbSyncResult, ExternalDbTestResult,
 } from "./types";
 import type { Manifest } from "./manifest";
+import type { UiPrefs } from "@/design-system/themes";
 import { createEmptyManifest } from "./manifest";
 
 export class ApiError extends Error implements ApiErrorShape {
@@ -105,7 +106,7 @@ export const api = {
   },
 
   /* profile + stats */
-  async updateProfile(patch: Partial<Pick<User, "name" | "locale" | "theme" | "avatar_color">>): Promise<User> {
+  async updateProfile(patch: Partial<Pick<User, "name" | "locale" | "theme" | "avatar_color" | "theme_preset" | "ui_prefs">>): Promise<User> {
     return request<User>("/me", { method: "PATCH", body: JSON.stringify(patch) });
   },
   async stats(): Promise<StatsPayload> {
@@ -132,6 +133,26 @@ export const api = {
     return request<StarVerifyResult>("/me/github-star/verify", { method: "POST", body: JSON.stringify({ username }) }, 12000);
   },
 
+  /* GitHub OAuth (v1.5) — the SPA never sees the GitHub access token; the
+     one-time exchange code from the callback becomes a TEKA bearer token. */
+  async githubOauthStatus(): Promise<{
+    configured: boolean;
+    client_id: string;
+    redirect_uri: string;
+    user: { linked: boolean; username: string | null; linked_at: string | null } | null;
+  }> {
+    return request("/auth/github/status");
+  },
+  async githubStartLink(): Promise<{ authorize_url: string }> {
+    return request("/auth/github/start", { method: "POST" }, 10000);
+  },
+  async githubExchange(code: string): Promise<MePayload & { token: string }> {
+    return request("/auth/github/exchange", { method: "POST", body: JSON.stringify({ code }) }, 10000);
+  },
+  async githubUnlink(): Promise<{ user: User; message: string }> {
+    return request("/auth/github/unlink", { method: "POST" }, 10000);
+  },
+
   /* credits */
   async credits(): Promise<Wallet> {
     return request<Wallet>("/credits");
@@ -146,6 +167,9 @@ export const api = {
     const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString();
     const r = await request<Paginated<ProjectCard>>(`/projects${qs ? `?${qs}` : ""}`);
     return r.data;
+  },
+  async setProjectPinned(id: string, pinned: boolean): Promise<ProjectFull> {
+    return request<ProjectFull>(`/projects/${id}`, { method: "PATCH", body: JSON.stringify({ pinned }) }, 12000);
   },
   async project(id: string): Promise<ProjectFull> {
     return request<ProjectFull>(`/projects/${id}`);

@@ -169,6 +169,9 @@ export const dict: Record<Lang, Record<string, string>> = {
     "auth.toastIn": "Signed in — welcome to the universe.",
     "auth.toastUp": "Account created — welcome to the universe.",
     "auth.toastDemo": "Demo workspace is ready.",
+    "auth.github": "Continue with GitHub",
+    "auth.or": "or continue with email",
+    "auth.githubNote": "One click sign-in — and your star is verified by GitHub itself.",
   },
 
   fa: {
@@ -333,6 +336,9 @@ export const dict: Record<Lang, Record<string, string>> = {
     "auth.toastIn": "وارد شدی؛ به کهکشان خوش آمدی.",
     "auth.toastUp": "حسابت ساخته شد؛ به کهکشان خوش آمدی.",
     "auth.toastDemo": "فضای کاری دمو آماده است.",
+    "auth.github": "ادامه با گیت‌هاب",
+    "auth.or": "یا ادامه با ایمیل",
+    "auth.githubNote": "ورود با یک کلیک — و تأیید ستاره به‌دست خود گیت‌هاب.",
   },
 };
 

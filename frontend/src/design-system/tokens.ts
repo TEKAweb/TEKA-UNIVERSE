@@ -54,22 +54,101 @@ export const motion = {
 
 export type ThemeMode = "dark" | "light" | "system";
 
-export function applyTheme(mode: ThemeMode): void {
+import { DEFAULT_PRESETS, DEFAULT_UI_PREFS, getPreset, hexToTriplet, readStoredPrefs, sanitizePrefs, type UiPrefs } from "./themes";
+
+export type { Density, MotionLevel, ThemePreset, UiPrefs } from "./themes";
+export { DEFAULT_UI_PREFS, THEME_FAMILIES, THEME_PRESETS, presetsForMode, sanitizePrefs } from "./themes";
+
+const PREFS_KEY = "teka.uiPrefs";
+const PRESET_KEY = "teka.themePreset";
+
+export function prefersReducedMotion(): boolean {
+  return typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function resolvedMode(mode: ThemeMode): "dark" | "light" {
   const prefersLight = typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: light)").matches;
-  const resolved = mode === "system" ? (prefersLight ? "light" : "dark") : mode;
+  return mode === "system" ? (prefersLight ? "light" : "dark") : mode;
+}
+
+/**
+ * v1.5 — the appearance runtime. One call applies the full personalization
+ * state to the document: mode, color preset (via the token variables), UI
+ * prefs (density / font scale / motion). Anything omitted falls back to what
+ * is already stored locally, so partial updates never lose settings.
+ */
+export function applyAppearance(opts: { mode?: ThemeMode; presetId?: string | null; prefs?: UiPrefs | null } = {}): void {
   const root = document.documentElement;
+
+  const mode = opts.mode ?? readStoredMode();
+  const resolved = resolvedMode(mode);
   root.classList.toggle("dark", resolved === "dark");
   root.dataset.theme = resolved;
+  try { localStorage.setItem("teka.theme", mode); } catch { /* private mode */ }
+
+  const storedPreset = (() => {
+    try { return localStorage.getItem(PRESET_KEY); } catch { return null; }
+  })();
+  const requestedId = opts.presetId !== undefined ? opts.presetId : storedPreset;
+  let preset = getPreset(requestedId) ?? getPreset(DEFAULT_PRESETS[resolved]);
+  // a preset authored for the other mode would fight the resolved mode
+  if (!preset || preset.mode !== resolved) preset = getPreset(DEFAULT_PRESETS[resolved])!;
   try {
-    localStorage.setItem("teka.theme", mode);
-  } catch {
-    /* private mode — ignore */
-  }
+    if (requestedId) localStorage.setItem(PRESET_KEY, requestedId);
+    else localStorage.removeItem(PRESET_KEY);
+  } catch { /* ignore */ }
+
+  const storedPrefs = readStoredPrefs();
+  const clean = sanitizePrefs({ ...storedPrefs, ...(opts.prefs ?? {}) });
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(clean)); } catch { /* ignore */ }
+  const prefs: Required<UiPrefs> = { ...DEFAULT_UI_PREFS, ...clean };
+
+  const v = root.style;
+  v.setProperty("--tk-bg", hexToTriplet(preset.bg));
+  v.setProperty("--tk-bg-2", hexToTriplet(preset.bg2));
+  v.setProperty("--tk-surface", hexToTriplet(preset.surface));
+  v.setProperty("--tk-surface-2", hexToTriplet(preset.surface2));
+  v.setProperty("--tk-ink", hexToTriplet(preset.ink));
+  v.setProperty("--tk-ink-muted", hexToTriplet(preset.inkMuted));
+  v.setProperty("--tk-line", preset.line);
+  v.setProperty("--tk-line-strong", preset.lineStrong);
+  v.setProperty("--tk-primary", hexToTriplet(preset.primary));
+  v.setProperty("--tk-primary-soft", hexToTriplet(preset.primarySoft));
+  v.setProperty("--tk-primary-deep", hexToTriplet(preset.primaryDeep));
+  v.setProperty("--tk-secondary", hexToTriplet(preset.secondary));
+  v.setProperty("--tk-secondary-soft", hexToTriplet(preset.secondarySoft));
+  v.setProperty("--tk-secondary-deep", hexToTriplet(preset.secondaryDeep));
+  v.setProperty("--tk-accent", hexToTriplet(preset.accent));
+  v.setProperty("--tk-accent-soft", hexToTriplet(preset.accentSoft));
+  v.setProperty("--tk-accent-deep", hexToTriplet(preset.accentDeep));
+  v.setProperty("--tk-success", hexToTriplet(preset.success));
+  v.setProperty("--tk-warning", hexToTriplet(preset.warning));
+  v.setProperty("--tk-danger", hexToTriplet(preset.danger));
+  v.setProperty("--tk-font-scale", String(prefs.font_scale));
+
+  root.dataset.themePreset = preset.id;
+  root.dataset.density = prefs.density;
+  const motion = prefs.motion === "standard" && prefersReducedMotion() ? "minimal" : prefs.motion;
+  root.dataset.motion = motion;
+}
+
+export function readStoredMode(): ThemeMode {
+  try {
+    const stored = localStorage.getItem("teka.theme");
+    if (stored === "dark" || stored === "light" || stored === "system") return stored;
+  } catch { /* ignore */ }
+  return "dark";
+}
+
+export function readStoredPresetId(): string | null {
+  try { return localStorage.getItem(PRESET_KEY); } catch { return null; }
+}
+
+/** Back-compat shim — the mode-only call sites keep working. */
+export function applyTheme(mode: ThemeMode): void {
+  applyAppearance({ mode });
 }
 
 export function resolvedTheme(): "dark" | "light" {
-  const prefersLight = typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: light)").matches;
-  const stored = (typeof localStorage !== "undefined" && localStorage.getItem("teka.theme")) as ThemeMode | null;
-  const mode = stored && stored !== "system" ? stored : prefersLight ? "light" : "dark";
-  return mode === "light" ? "light" : "dark";
+  return resolvedMode(readStoredMode());
 }

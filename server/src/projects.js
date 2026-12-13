@@ -33,7 +33,7 @@ export function projectRoutes() {
 
   r.get("/", rateLimit(), (req, res) => {
     let rows = db.prepare(
-      "SELECT * FROM projects WHERE user_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC",
+      "SELECT * FROM projects WHERE user_id = ? AND deleted_at IS NULL ORDER BY pinned DESC, updated_at DESC",
     ).all(req.user.id);
     const { search, category, status } = req.query;
     if (search) rows = rows.filter((p) => p.name.toLowerCase().includes(String(search).toLowerCase()));
@@ -103,10 +103,12 @@ export function projectRoutes() {
       status: ["draft", "published", "archived"].includes(body.status) ? body.status : row.status,
       manifest: body.manifest !== undefined ? JSON.stringify(body.manifest) : row.manifest,
       theme_direction: body.manifest?.theme?.direction ?? row.theme_direction,
+      /* v1.5 — pinned projects surface first on the dashboard */
+      pinned: body.pinned !== undefined ? (body.pinned ? 1 : 0) : row.pinned ?? 0,
     };
     db.prepare(
-      "UPDATE projects SET name = ?, description = ?, category = ?, status = ?, manifest = ?, theme_direction = ?, updated_at = ? WHERE id = ?",
-    ).run(next.name, next.description, next.category, next.status, next.manifest, next.theme_direction, nowIso(), row.id);
+      "UPDATE projects SET name = ?, description = ?, category = ?, status = ?, manifest = ?, theme_direction = ?, pinned = ?, updated_at = ? WHERE id = ?",
+    ).run(next.name, next.description, next.category, next.status, next.manifest, next.theme_direction, next.pinned, nowIso(), row.id);
     pushActivity(req.user.id, "project.updated", "project", row.id, { name: next.name });
     res.json(projectShape(db.prepare("SELECT * FROM projects WHERE id = ?").get(row.id)));
   });

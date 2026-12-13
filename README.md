@@ -126,6 +126,18 @@ RUN_AI_TESTS=1 npm test     # + one real end-to-end AI run (spends 25 credits)
 
 Free plan: **3 projects · 200 monthly credits + 150 bonus — unlocked with one GitHub star** on [TEKAweb/TEKA-UNIVERSE](https://github.com/TEKAweb/TEKA-UNIVERSE) (verified live against the GitHub API). Accounts created before the gate keep their credits.
 
+### Sign in with GitHub (OAuth)
+
+The star gate's strongest form: linking a GitHub account replaces the username scan with the authenticated `GET /user/starred/{owner}/{repo}` check — the identity is GitHub's own, so no handle spoofing is possible. Link once (from the sign-in page or Settings → GitHub) and the star verifies itself on every future sign-in.
+
+| Variable | Purpose |
+| --- | --- |
+| `GITHUB_CLIENT_ID` | OAuth app client id (deployment default is baked in) |
+| `GITHUB_CLIENT_SECRET` | **Server-side only, required** — without it every endpoint answers honestly that sign-in is not configured |
+| `GITHUB_OAUTH_APP_URL` | Optional absolute SPA origin for the post-callback redirect (derived from the request when unset) |
+
+Register the callback URL `<origin>/api/v1/auth/github/callback` in the OAuth app. The GitHub access token never leaves the server — it is stored server-side only in SQLite, never serialized through the API, and never mirrored to the external database.
+
 Deployment options: `TEKA_LOCAL_ONLY=1` pins every engine to the deterministic local path (fully offline, honestly labeled). `TEKA_DATA_DIR` points the SQLite file at a persistent volume. `TEKA_TRUST_PROXY` tunes proxy trust — never blindly enabled.
 
 ## ✦ One-click production (Vercel)
