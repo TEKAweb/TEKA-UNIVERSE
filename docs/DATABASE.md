@@ -1,5 +1,18 @@
 # Database Architecture
 
+> **v3 update — dual-engine persistence.** PostgreSQL (via `pg`) is the
+> authoritative production database, selected with `DATABASE_URL`. SQLite via
+> `node:sqlite` (WAL) remains the dev/test/local-host engine. Both engines run
+> ONE async facade (`server/src/store.js`) over ONE schema (`server/src/schema.js`)
+> applied by a versioned migration runner (`teka_migrations`); every step is
+> additive, idempotent and data preserving. Transactions are atomic on both
+> engines (AsyncLocalStorage-scoped pool clients on PostgreSQL with
+> `FOR UPDATE` row locks; a serialized promise queue on SQLite). The
+> SQLite→PostgreSQL migration path is `server/scripts/migrate-sqlite-to-postgres.mjs`
+> (idempotent upserts + per-table verification) — see docs/DEPLOYMENT.md.
+
+# Database Architecture
+
 Primary runtime: **SQLite via `node:sqlite` (WAL)** in `server/` — one real database file at `TEKA_DATA_DIR` (Vercel: `/tmp/teka-data` per instance; long-running hosts: `server/data`). The Laravel `backend/` mirrors the schema in portable migrations (MySQL 8 in PHP production). All timestamps are ISO strings; soft deletes where noted.
 
 ## Entity relationship overview

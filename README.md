@@ -6,8 +6,8 @@
 
 **Type one sentence — or drop a screenshot — and watch a universe build, refine and publish your website. Real AI, real code, real motion.**
 
-[![CI](https://img.shields.io/badge/CI-Node%2024%20%C2%B7%20React%2018%20%C2%B7%20Laravel-101321?style=flat-square&labelColor=101321)](.github/workflows/ci.yml)
-[![tests](https://img.shields.io/badge/tests-65%20server%20%C2%B7%2027%20frontend-2ECC8F?style=flat-square)](#-quick-start)
+[![CI](https://img.shields.io/badge/CI-Node%2024%20%C2%B7%20PostgreSQL%2016%20%C2%B7%20React%2018%20%C2%B7%20Laravel-101321?style=flat-square&labelColor=101321)](.github/workflows/ci.yml)
+[![tests](https://img.shields.io/badge/tests-110%20server%20(SQLite%20%2B%20PostgreSQL)%20%C2%B7%2036%20frontend-2ECC8F?style=flat-square)](#-quick-start)
 [![AI](https://img.shields.io/badge/AI-GLM%20vision%20%C2%B7%20zero%20mocks-E6BC5F?style=flat-square&labelColor=101321)](#-nothing-here-is-simulated)
 [![status](https://img.shields.io/badge/status-live%20on%20Vercel-8657FF?style=flat-square)](https://teka-universe.vercel.app)
 [![license](https://img.shields.io/badge/license-MIT-A7A2BC?style=flat-square)](LICENSE)
@@ -21,6 +21,30 @@
 ---
 
 > *One brief. Ten stages. Zero fakery.*
+
+## ✦ Production engineering (v3)
+
+- **PostgreSQL is the production database** — one async store facade over
+  PostgreSQL (pooled, transactional, `FOR UPDATE` locking) and SQLite (dev),
+  versioned additive migrations, and an idempotent, verified
+  SQLite→PostgreSQL migration script. Multi-instance correct by construction.
+- **A durable queue you can trust** — worker leases + heartbeats + an
+  expired-lease reaper (a restarting instance can never kill another
+  instance's healthy run), bounded retries with backoff, dead-letter with
+  exactly-once refunds, durable expiring screenshot references.
+- **A credit ledger that cannot lie** — every charge/refund/grant carries a
+  unique idempotency key; reservations track every hold; reconciliation
+  proves wallet == ledger sum; failed work always refunds, success never
+  double-charges.
+- **Real multi-page publishing** — previews and published sites serve every
+  generated page (by path and id) with rewritten cross-page navigation,
+  honest 404 pages under the same hardened CSP, immutable version snapshots,
+  rollback and unpublish.
+- **Observability & lifecycle** — request correlation IDs, structured JSON
+  logs, health/readiness/queue endpoints, graceful SIGTERM draining.
+- **A quality gate** — `npm run eval` scores 10 fixed generation scenarios
+  (structure, compile, link integrity, WCAG contrast, RTL faithfulness,
+  cross-page reachability) in CI; regressions fail the build.
 
 ## ✦ The experience
 

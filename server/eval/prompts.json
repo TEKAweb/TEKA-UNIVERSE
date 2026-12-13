@@ -1,0 +1,62 @@
+[
+  {
+    "id": "corporate_multilingual",
+    "kind": "en",
+    "mode": "prompt_to_website",
+    "prompt": "Northwind Consulting — corporate website with services, team, case studies and a contact page"
+  },
+  {
+    "id": "saas_launch",
+    "kind": "en",
+    "mode": "prompt_to_website",
+    "prompt": "Skyledger — SaaS analytics platform launch page with feature grid, pricing tiers and FAQ"
+  },
+  {
+    "id": "portfolio_minimal",
+    "kind": "en",
+    "mode": "prompt_to_website",
+    "prompt": "Personal portfolio of product designer Lina Voss — minimal, typography first, selected projects and about"
+  },
+  {
+    "id": "shop_storefront",
+    "kind": "en",
+    "mode": "prompt_to_website",
+    "prompt": "Verdant Goods — online store for handcrafted ceramics with bestsellers, story and reviews"
+  },
+  {
+    "id": "blog_editorial",
+    "kind": "en",
+    "mode": "prompt_to_website",
+    "prompt": "The Slow Web — an editorial blog about technology and society with recent essays and a newsletter"
+  },
+  {
+    "id": "dashboard_saas",
+    "kind": "en",
+    "mode": "prompt_to_website",
+    "prompt": "Pulseboard — marketing analytics dashboard landing page with live metrics highlights and onboarding CTA"
+  },
+  {
+    "id": "restaurant_fa",
+    "kind": "fa",
+    "mode": "prompt_to_website",
+    "prompt": "رستوران هزار و یک شب — رستوران ایرانی با منوی اصیل، داستان برند و رزرو میز"
+  },
+  {
+    "id": "agency_fa",
+    "kind": "fa",
+    "mode": "prompt_to_website",
+    "prompt": "استودیو آذر — آژانس دیجیتال مارکتینگ با نمونه‌کارها، خدمات و تیم"
+  },
+  {
+    "id": "medical_en",
+    "kind": "en",
+    "mode": "prompt_to_website",
+    "prompt": "Brightside Dental — modern dental clinic with services, team of doctors, testimonials and booking"
+  },
+  {
+    "id": "layout_only",
+    "kind": "en",
+    "mode": "prompt_to_layout",
+    "prompt": "Hero, three feature cards, pricing and footer for a newsletter tool called Inkwell"
+  }
+]

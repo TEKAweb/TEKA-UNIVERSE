@@ -46,3 +46,31 @@ Primary runtime: **Node 24 (`server/`)**. The Laravel `backend/` mirrors the sam
 ## 10. Dependency & supply chain
 - Exact versions in `package.json` + lockfiles for frontend, server and root; Laravel deps pinned in `composer.lock`.
 - CI runs the **server suite (Node 24)**, the frontend suite and the Laravel suite on every push; Dependabot config covers composer + npm ecosystems.
+
+## 11 · v3 hardening (this branch)
+
+- **Durable rate limits on the primary database.** PostgreSQL increments are a
+  single atomic upsert (`RETURNING count`); SQLite runs through the serialized
+  store queue. Degradation to per-process memory only on DB failure — enforcement never stops.
+- **Session policy.** `TEKA_SESSION_TTL_DAYS` bounds every bearer token
+  (default 30); expired tokens are swept by a leader-leased maintenance job
+  and never authenticate.
+- **Distributed coordination without new dependencies.** `system_leases`
+  single-leaders the external-DB mirror, the maintenance sweep and the queue
+  reaper across scaled-out instances (expired-lease takeover, no duplicate
+  schedulers).
+- **Credit ledger integrity.** Charges/refunds/grants carry unique
+  `idempotency_key`s (UNIQUE index) — retries, crash recovery and double
+  finalization converge to exactly one ledger effect; reservations record
+  every credit hold around async work; `GET /api/v1/credits/reconcile` (and
+  the admin user detail) prove wallet == SUM(ledger).
+- **Queue safety.** Leases + heartbeats: a restarting worker can never fail
+  another worker's active run; recovery touches only expired leases; retries
+  are bounded and refund exactly once via the same keys.
+- **Reference images.** Screenshot references moved from process memory to
+  expiring, access-controlled rows (`generation_references`) that survive
+  restarts and are consumed only by the owning user's run — never serialized
+  to clients.
+- **Multi-instance claim safety.** PostgreSQL claims use
+  `FOR UPDATE SKIP LOCKED`; request IDs (`x-request-id`) propagate into runs
+  and login events.

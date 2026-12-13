@@ -113,3 +113,25 @@ The gateway resolves a provider descriptor from configuration — never a hardco
 - Every write endpoint validates server-side; every project-scoped query is ownership-scoped — cross-user access is 404, tested.
 - All list endpoints paginate (`page`, `per_page` ≤ 50).
 - Successful generation flows: `queued → running → succeeded` (stages/events available at every poll) or `failed` with actionable `error` + automatic refund. The API never reports `succeeded` without a `result_manifest` — tests enforce this invariant.
+
+
+## v3 additions (production hardening)
+
+### Health & observability
+- `GET /api/v1/health` — liveness; answers `{ ok, time, engine }` without a database round-trip.
+- `GET /api/v1/health/ready` — readiness; `200` with `{ ready, engine, database, queue }` or `503` when the store is unavailable.
+- `GET /api/v1/health/queue` — worker identity, queued/running/failed counts, in-flight, concurrency, lease and retry policy, oldest queued run.
+- Every response carries `X-Request-Id` (accepts an inbound `x-request-id`); ids propagate into `generation_runs.request_id` and `login_events.request_id`.
+
+### Generation idempotency
+- `POST /api/v1/generations` accepts an optional `client_request_id` (≤120 chars). The first call creates and charges the run; repeat calls with the same id answer `200` with `{ ..., duplicate: true }` and the ORIGINAL run — no second charge. Charge/refund ledger rows now carry a `meta.run` reference and an internal idempotency key.
+
+### Credits reconciliation
+- `GET /api/v1/credits/reconcile` — authenticated; `{ user_id, wallet_balance, ledger_sum, ledger_rows, drift, consistent }`. The ledger is append-only; this endpoint only reports, never repairs.
+
+### Multi-page previews & published sites
+- `GET /preview/:token` — home page (manifest path `/`).
+- `GET /preview/:token/page/:pageId` — exact page by manifest id.
+- `GET /preview/:token/<pagePath>` — page by manifest path (e.g. `/about`); unknown paths answer an honest HTML 404 under the same CSP.
+- `GET /p/:token`, `GET /p/:token/page/:pageId`, `GET /p/:token/<pagePath>` — the same three routes for published sites, always rendering the immutable published version snapshot.
+- Internal navigation links inside rendered pages are rewritten onto the serving base (`linkBase`), so generated multi-page sites are actually navigable.
