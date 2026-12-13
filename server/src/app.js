@@ -29,7 +29,7 @@ import { starGateRoutes } from "./stargate.js";
 import { githubOAuthRoutes } from "./github-oauth.js";
 import { adminRoutes } from "./admin.js";
 import { startExternalDbScheduler } from "./externaldb.js";
-import { allPlans, initDb, db, sweepExpired } from "./db.js";
+import { allPlans, initDb, db, sweepExpired, migrateGithubTokens } from "./db.js";
 import { engine } from "./store.js";
 import { nowIso, ah } from "./util.js";
 import { recoverOrphans, startQueueWorker, pokeQueue, queueHealth, shutdownQueue } from "./queue.js";
@@ -96,6 +96,14 @@ async function bootstrap() {
   startQueueWorker();
   startExternalDbScheduler();
   startRateLimitSweep();
+  /* encrypt-at-rest sweep for pre-encryption GitHub tokens (secretbox.js):
+     idempotent, data-preserving, runs once per boot when the key exists */
+  const tokenMigration = await migrateGithubTokens();
+  if (tokenMigration.scanned > 0) {
+    console.log(`[teka] github token encryption sweep: ${JSON.stringify(tokenMigration)}`);
+  } else if (!tokenMigration.key_configured) {
+    console.error("[teka] TEKA_TOKEN_KEY is not set — GitHub access tokens will NOT be persisted (fail-closed). See secretbox.js.");
+  }
   /* maintenance sweep (expired sessions, OAuth handshakes, stale references)
      under a leader lease — one instance pays the cost when scaled out */
   setInterval(() => {

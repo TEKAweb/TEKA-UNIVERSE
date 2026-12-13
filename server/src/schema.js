@@ -390,4 +390,28 @@ CREATE INDEX IF NOT EXISTS idx_rate_reset ON rate_limits(reset_at)`,
   /* request correlation (observability) */
   colStep("018_runs_request_id", "generation_runs", "request_id", "TEXT"),
   colStep("018_login_events_request_id", "login_events", "request_id", "TEXT"),
+
+  /* ══ security hotfix: GitHub identity is single-owner at the DB level ══
+   * A GitHub identity may belong to at most ONE TEKA account. The checks in
+   * github-oauth.js are application logic; this partial unique index makes
+   * the invariant hold under concurrency on every instance. The guarded
+   * backfill first detaches duplicate links (keeps the most recent link per
+   * github_id by login timestamp; those users simply re-link — no account,
+   * project or credit data is touched), so the index can never fail boot. */
+  backfillStep(
+    "019_users_github_dedup",
+    `UPDATE users SET github_id = NULL, github_access_token = NULL, github_login_at = NULL
+     WHERE github_id IS NOT NULL AND id NOT IN (
+       SELECT id FROM (
+         SELECT id, ROW_NUMBER() OVER (
+           PARTITION BY github_id ORDER BY github_login_at DESC, updated_at DESC, created_at DESC
+         ) AS rn FROM users WHERE github_id IS NOT NULL
+       ) ranked WHERE rn = 1
+     )`,
+  ),
+  {
+    id: "019b_users_github_id_unique",
+    sqlite: "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_github_id_unique ON users(github_id) WHERE github_id IS NOT NULL",
+    postgres: "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_github_id_unique ON users(github_id) WHERE github_id IS NOT NULL",
+  },
 ];

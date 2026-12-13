@@ -84,10 +84,28 @@ monitoring.
 
 `vercel.json` wires the rewrites (API, previews, published sites, SPA fallback)
 and the 60s function limit. Required environment variables: `DATABASE_URL`,
-`GITHUB_CLIENT_ID` (public), `GITHUB_CLIENT_SECRET` (server-side), plus the
-optional AI/mirror settings from [.env.example]. After the first deploy, add
-the callback URL to the GitHub OAuth app configuration:
+`GITHUB_CLIENT_ID` (public), `GITHUB_CLIENT_SECRET` (server-side),
+**`TEKA_TOKEN_KEY`** (`openssl rand -hex 32` — GitHub access tokens are
+AES-256-GCM encrypted at rest; without it the deployment is fail-closed and
+tokens are not persisted), plus the optional AI/mirror settings from
+[.env.example]. After the first deploy, add the callback URL to the GitHub
+OAuth app configuration:
 `https://<your-domain>/api/v1/auth/github/callback`.
+
+### GitHub token encryption migration (data-preserving)
+
+- **Fresh installs**: nothing to do — set `TEKA_TOKEN_KEY` before first boot.
+- **Pre-encryption installs**: every boot runs an idempotent sweep that
+  encrypts legacy plaintext tokens once the key exists; existing connections
+  are never dropped and already-encrypted rows are never rewritten. To
+  migrate on your own schedule instead:
+  `TEKA_TOKEN_KEY=<key> node server/scripts/migrate-github-tokens.mjs [--dry-run]`.
+- **Key rotation**: `TEKA_TOKEN_KEY=<new> TEKA_TOKEN_KEY_OLD=<old> node
+  server/scripts/migrate-github-tokens.mjs` re-encrypts all rows with the new
+  key, then remove the old key from the environment.
+- A lost key does not destroy data: unreadable rows stay untouched and the
+  affected users re-link GitHub (Settings → Connections) after the key is
+  restored.
 
 ## 4 · Rollback
 

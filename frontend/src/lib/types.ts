@@ -78,7 +78,16 @@ export interface CreditTransaction {
 
 export interface WorkspaceStats {
   projects_count: number;
+  /* metric definition (docs/API.md): every generation run created in the
+     window — an attempt, any status (queued/running/succeeded/failed/canceled) */
   generations_this_month: number;
+  status_breakdown: {
+    queued: number;
+    running: number;
+    succeeded: number;
+    failed: number;
+    canceled: number;
+  };
   credits_balance: number;
   storage_used_kb: number;
   recent_activity: ActivityItem[];

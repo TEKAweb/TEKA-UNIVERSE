@@ -22,7 +22,7 @@ import { authenticate } from "./auth.js";
 import { ah } from "./util.js";
 import {
   isStarLocked, unlockFreePlan, userRow, userShape, walletShape,
-  subscriptionShape, refreshAllowance,
+  subscriptionShape, refreshAllowance, githubAccessTokenFor,
 } from "./db.js";
 
 export const STAR_REPO = process.env.TEKA_STAR_REPO ?? "TEKAweb/TEKA-UNIVERSE";
@@ -162,8 +162,9 @@ export function starGateRoutes() {
    *  OAuth-linked accounts verify via their authenticated session
    *  instead (spoof-proof); the username parameter is then informational. */
   r.post("/github-star/verify", rateLimit("star"), ah(async (req, res) => {
-    const row = await userRow(req.user.id);
-    const linkedToken = row?.github_access_token ?? null;
+    /* the stored GitHub token is AES-256-GCM encrypted at rest — decrypted
+     * server-side only, never serialized to any client (secretbox.js) */
+    const linkedToken = await githubAccessTokenFor(req.user.id);
     const requested = String(req.body?.username ?? "").trim();
     let username = requested;
 

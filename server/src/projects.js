@@ -42,7 +42,11 @@ export function projectRoutes() {
     if (search) rows = rows.filter((p) => p.name.toLowerCase().includes(String(search).toLowerCase()));
     if (category && category !== "all") rows = rows.filter((p) => p.category === category);
     if (status && status !== "all") rows = rows.filter((p) => p.status === status);
-    res.json(paginate(rows, req));
+    const page = paginate(rows, req);
+    /* the list answers the SAME documented contract as GET /:id — shaped rows
+       (pinned as boolean, tech_stack parsed, preview_url, page_count), not
+       raw database rows. Pinned-first ordering is preserved by the SQL above. */
+    res.json({ ...page, data: page.data.map(projectShape) });
   }));
 
   r.post("/", rateLimit(), ah(async (req, res) => {

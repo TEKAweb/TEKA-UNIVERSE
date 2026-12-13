@@ -20,6 +20,7 @@ import {
   engine, IS_PG,
 } from "./store.js";
 import { nowIso, newId, newToken, sha256 } from "./util.js";
+import { encryptToken, decryptToken, tokenEncryptionEnabled } from "./secretbox.js";
 
 /** The one async data facade every module uses. */
 export const db = { run, get, all, exec };
@@ -121,18 +122,106 @@ export function userShape(row) {
   };
 }
 
-/* ── GitHub OAuth identity helpers ── */
+/* ── GitHub OAuth identity helpers ──
+ *
+ * Token protection (secretbox.js): access tokens are AES-256-GCM encrypted
+ * at rest with the server-only TEKA_TOKEN_KEY. Without the key the token is
+ * NEVER persisted (fail closed — the identity link still succeeds and token
+ * features degrade honestly). Legacy plaintext values are upgraded in place
+ * the first time they are read while a key exists; nothing is destroyed.
+ */
 
 export async function findUserByGithubId(githubId) {
   if (!githubId) return null;
   return (await get("SELECT * FROM users WHERE github_id = ?", [String(githubId)])) ?? null;
 }
 
+let warnedTokenKeyMissing = false;
+
 export async function linkGithubIdentity(userId, { githubId, username, accessToken, at }) {
+  /* encrypt before it ever touches the database; without TEKA_TOKEN_KEY the
+   * secret is not stored at all — an unprotectable secret is not stored */
+  let stored = null;
+  if (accessToken) {
+    stored = encryptToken(accessToken);
+    if (!stored && !warnedTokenKeyMissing) {
+      warnedTokenKeyMissing = true;
+      console.error(
+        "[teka] TEKA_TOKEN_KEY is not set — the GitHub access token was NOT persisted " +
+        "(fail-closed). The account link itself succeeded; set the key and re-link to enable " +
+        "token-based star verification. See secretbox.js.",
+      );
+    }
+  }
   await run(
     "UPDATE users SET github_id = ?, github_username = ?, github_access_token = ?, github_login_at = ?, updated_at = ? WHERE id = ?",
-    [String(githubId), username, accessToken ?? null, at, nowIso(), userId],
+    [String(githubId), username, stored, at, nowIso(), userId],
   );
+}
+
+/** Decrypts the stored GitHub access token for server-side use (star gate,
+ *  unlink revocation). Plaintext rows from pre-encryption installs are
+ *  upgraded in place the first time they are read while a key exists. An
+ *  unreadable value (missing/rotated key) is reported as null — the stored
+ *  value is never deleted by the read path, so restoring the key restores
+ *  access. */
+export async function githubAccessTokenFor(userId) {
+  const row = await get("SELECT github_access_token FROM users WHERE id = ?", [userId]);
+  const stored = row?.github_access_token;
+  if (!stored) return null;
+  const out = decryptToken(stored);
+  if (out.error) {
+    console.error(`[teka] stored GitHub token for user ${userId} could not be decrypted (${out.error}) — set/restore TEKA_TOKEN_KEY or re-link GitHub.`);
+    return null;
+  }
+  if (out.legacy) {
+    const upgraded = encryptToken(out.plaintext);
+    if (upgraded) {
+      await run("UPDATE users SET github_access_token = ? WHERE id = ?", [upgraded, userId]);
+      return out.plaintext;
+    }
+    // no key configured: the legacy value stays readable-but-unprotected
+    console.error("[teka] legacy plaintext GitHub token detected — set TEKA_TOKEN_KEY and run scripts/migrate-github-tokens.mjs to encrypt it.");
+  }
+  return out.plaintext;
+}
+
+/** Boot/migration sweep: encrypts every legacy plaintext token once the
+ *  key exists. Idempotent, data-preserving, safe to run concurrently —
+ *  plaintext rows only, encrypted rows are never rewritten. */
+export async function migrateGithubTokens() {
+  const rows = await all("SELECT id FROM users WHERE github_access_token IS NOT NULL");
+  let scanned = 0, encrypted = 0, already = 0, unreadable = 0;
+  for (const { id } of rows) {
+    const row = await get("SELECT github_access_token FROM users WHERE id = ?", [id]);
+    const stored = row?.github_access_token;
+    if (!stored) continue;
+    scanned++;
+    const out = decryptToken(stored);
+    if (!out.legacy) { already++; continue; }
+    const upgraded = encryptToken(out.plaintext);
+    if (upgraded) {
+      await run("UPDATE users SET github_access_token = ? WHERE id = ?", [upgraded, id]);
+      encrypted++;
+    } else {
+      unreadable++; // no key configured — the row is left untouched, honestly counted
+    }
+  }
+  return {
+    key_configured: tokenEncryptionEnabled(),
+    scanned, encrypted, already_encrypted: already,
+    skipped_missing_key: unreadable,
+  };
+}
+
+/** True when a store error is a unique-constraint violation on either engine
+ *  (SQLite "UNIQUE constraint failed", PostgreSQL SQLSTATE 23505). Used to
+ *  turn identity-link races into honest conflicts instead of 500s. */
+export function isUniqueViolation(err) {
+  const e = err ?? {};
+  if (e.cause?.code === "23505" || e.code === "23505") return true;
+  const msg = String(e.cause?.message ?? e.message ?? "");
+  return /UNIQUE constraint failed|duplicate key value|unique constraint/i.test(msg);
 }
 
 export async function findUserByEmail(email) {

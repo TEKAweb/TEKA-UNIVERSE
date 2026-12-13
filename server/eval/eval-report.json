@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13T07:03:33.765Z",
+  "generated_at": "2026-12-13T07:59:57.016Z",
   "driver": "teka-local-v1 (deterministic)",
   "prompts": 10,
   "thresholds": {
@@ -27,7 +27,7 @@
       "contrast": true,
       "rtl": true,
       "multipage_reachable": true,
-      "ms": 2
+      "ms": 3
     },
     {
       "id": "saas_launch",
@@ -65,7 +65,7 @@
       "contrast": true,
       "rtl": true,
       "multipage_reachable": true,
-      "ms": 1
+      "ms": 0
     },
     {
       "id": "shop_storefront",
@@ -103,7 +103,7 @@
       "contrast": true,
       "rtl": true,
       "multipage_reachable": true,
-      "ms": 0
+      "ms": 1
     },
     {
       "id": "dashboard_saas",
@@ -160,7 +160,7 @@
       "contrast": true,
       "rtl": true,
       "multipage_reachable": true,
-      "ms": 1
+      "ms": 0
     },
     {
       "id": "medical_en",
@@ -179,7 +179,7 @@
       "contrast": true,
       "rtl": true,
       "multipage_reachable": true,
-      "ms": 0
+      "ms": 1
     },
     {
       "id": "layout_only",
