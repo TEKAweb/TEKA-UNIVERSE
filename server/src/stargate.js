@@ -2,8 +2,7 @@
  * TEKA UNIVERSE — GitHub Star Gate (v1.3).
  *
  * The Free plan is unlocked by starring the public repository. Verification is
- * a real upstream call — `GET https://api.github.com/users/{user}/starred/{repo}`
- * answers 204 when that account is starring the repo and 404 otherwise. One
+ * a real upstream call against api.github.com — nothing is simulated. One
  * request per verification; results are cached briefly so retries and shared
  * IPs do not burn the rate budget. `GITHUB_TOKEN` (server-side env only, never
  * exposed to clients) raises the api.github.com budget from 60/hr to 5000/hr.
@@ -11,14 +10,16 @@
  * Honesty rules:
  *  - A failed upstream check is reported as such (502), never as "not starred".
  *  - Username-based verification cannot prove the star belongs to *this*
- *    account (someone else's GitHub handle who starred after signup passes the
- *    check) — the documented upgrade path is GitHub OAuth, see SECURITY.md.
+ *    account — the spoof-proof path is GitHub OAuth (github-oauth.js), which
+ *    verifies through the user's authenticated session. The username-scan
+ *    limitation is documented in SECURITY.md.
  *  - Tests inject a checker via __setStarChecker; production always hits GitHub.
  */
 
 import { Router } from "express";
 import rateLimit from "./ratelimit.js";
 import { authenticate } from "./auth.js";
+import { ah } from "./util.js";
 import {
   isStarLocked, unlockFreePlan, userRow, userShape, walletShape,
   subscriptionShape, refreshAllowance,
@@ -96,7 +97,7 @@ export function __setStarChecker(fn) {
   upstreamChecker = fn ?? defaultChecker;
 }
 
-/** v1.5 — OAuth-linked accounts verify through their own GitHub session:
+/** OAuth-linked accounts verify through their own GitHub session:
  *  GET /user/starred/{owner}/{repo} answers 204 (starred) / 404 (not). The
  *  username-scan spoofing path does not exist here — the identity IS GitHub's.
  *  TEKA_STAR_FIXTURE applies here too (test-only seam, same convention). */
@@ -144,9 +145,9 @@ export function starGateRoutes() {
   r.use(authenticate);
 
   /** Current gate status — drives the dashboard banner and settings card. */
-  r.get("/github-star", rateLimit("general"), (req, res) => {
-    const user = userRow(req.user.id);
-    const locked = isStarLocked(req.user.id);
+  r.get("/github-star", rateLimit("general"), ah(async (req, res) => {
+    const user = await userRow(req.user.id);
+    const locked = await isStarLocked(req.user.id);
     res.json({
       repo: STAR_REPO,
       repo_url: STAR_REPO_URL,
@@ -155,13 +156,13 @@ export function starGateRoutes() {
       username: user?.github_username ?? null,
       verified_at: user?.github_star_verified_at ?? null,
     });
-  });
+  }));
 
   /** Verify a GitHub username against the repository's stargazers.
-   *  v1.5 — OAuth-linked accounts verify via their authenticated session
+   *  OAuth-linked accounts verify via their authenticated session
    *  instead (spoof-proof); the username parameter is then informational. */
-  r.post("/github-star/verify", rateLimit("star"), async (req, res) => {
-    const row = userRow(req.user.id);
+  r.post("/github-star/verify", rateLimit("star"), ah(async (req, res) => {
+    const row = await userRow(req.user.id);
     const linkedToken = row?.github_access_token ?? null;
     const requested = String(req.body?.username ?? "").trim();
     let username = requested;
@@ -174,13 +175,13 @@ export function starGateRoutes() {
       });
     }
 
-    const user = userRow(req.user.id);
-    if (!isStarLocked(req.user.id)) {
+    const user = await userRow(req.user.id);
+    if (!(await isStarLocked(req.user.id))) {
       // already active — report state honestly, grant nothing twice
       return res.json({
         verified: true, newly_unlocked: false, already_unlocked: true,
         credits_granted: 0, username: user?.github_username ?? username,
-        wallet: walletShape(req.user.id), subscription: subscriptionShape(req.user.id),
+        wallet: await walletShape(req.user.id), subscription: await subscriptionShape(req.user.id),
       });
     }
 
@@ -207,29 +208,29 @@ export function starGateRoutes() {
       });
     }
 
-    const result = unlockFreePlan(req.user.id, { username });
-    refreshAllowance(req.user.id);
+    const result = await unlockFreePlan(req.user.id, { username });
+    await refreshAllowance(req.user.id);
     res.json({
       verified: true,
       newly_unlocked: result.unlocked,
       already_unlocked: Boolean(result.already_unlocked),
       credits_granted: result.granted,
       username,
-      wallet: walletShape(req.user.id),
-      subscription: subscriptionShape(req.user.id),
-      user: userShape(userRow(req.user.id)),
+      wallet: await walletShape(req.user.id),
+      subscription: await subscriptionShape(req.user.id),
+      user: userShape(await userRow(req.user.id)),
     });
-  });
+  }));
 
   return r;
 }
 
 /** Gate middleware — 403 with an actionable code when the account owes its star. */
-export function requireUnlocked(req, res, next) {
-  if (!isStarLocked(req.user.id)) return next();
+export const requireUnlocked = ah(async (req, res, next) => {
+  if (!(await isStarLocked(req.user.id))) return next();
   res.status(403).json({
     message: `Your Free plan is one star away: star ${STAR_REPO} on GitHub and verify to unlock AI generation and your credits.`,
     code: "star_gate_locked",
     unlock: { repo: STAR_REPO, repo_url: STAR_REPO_URL, endpoint: "/me/github-star/verify" },
   });
-}
+});

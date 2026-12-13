@@ -1,37 +1,22 @@
 /**
  * TEKA UNIVERSE — rate limiter with a durable shared store.
  *
- * v2: counters live in SQLite (the same WAL database as everything else), so
- * they survive restarts and are shared by every instance that points at the
- * same TEKA_DATA_DIR — no more per-process memory that resets on deploy.
+ * Counters live in the primary database (SQLite locally, PostgreSQL in
+ * production), so they survive restarts and are shared by every instance
+ * pointing at the same database. PostgreSQL increments are a single atomic
+ * upsert; SQLite operations run through the serialized store queue.
  * A real Redis store remains the multi-host upgrade path (documented in
- * SECURITY.md §6); for single-host / serverless-per-instance deployments this
- * store is the honest, dependency-free enforcement layer.
+ * SECURITY.md §6).
  *
  * If the database becomes unavailable (disk error, read-only mount), the
  * limiter degrades to an in-process memory store — enforcement never stops.
  */
 
-import { db } from "./db.js";
+import { db, engine } from "./db.js";
+import { ah } from "./util.js";
 
 const WINDOW_MS = 60_000;
 const LIMITS = { general: 240, auth: 15, generation: 10, star: 5, admin: 120 };
-
-/* durable counter table (created alongside the core schema; safe to re-create) */
-db.exec(`
-CREATE TABLE IF NOT EXISTS rate_limits (
-  key TEXT PRIMARY KEY,
-  count INTEGER NOT NULL,
-  reset_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_rate_reset ON rate_limits(reset_at);
-`);
-
-/* periodic sweep keeps the table bounded */
-setInterval(() => {
-  try { db.prepare("DELETE FROM rate_limits WHERE reset_at <= ?").run(Date.now()); }
-  catch { /* swept by another instance or db busy — counters still expire on read */ }
-}, 120_000).unref();
 
 /* in-process fallback store — used only when the durable store throws */
 const memory = new Map();
@@ -42,17 +27,30 @@ setInterval(() => {
   }
 }, 120_000).unref();
 
-function hitDurable(key, now) {
+async function hitDurable(key, now) {
   const reset = now + WINDOW_MS;
-  const row = db.prepare("SELECT count, reset_at FROM rate_limits WHERE key = ?").get(key);
+  if (engine() === "postgres") {
+    /* one atomic statement — no read-modify-write race between instances */
+    const row = await db.get(
+      `INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
+       ON CONFLICT (key) DO UPDATE SET
+         count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+         reset_at = CASE WHEN rate_limits.reset_at <= ? THEN ? ELSE rate_limits.reset_at END
+       RETURNING count, reset_at`,
+      [key, reset, now, now, reset],
+    );
+    return { count: row.count, reset: row.reset_at };
+  }
+  const row = await db.get("SELECT count, reset_at FROM rate_limits WHERE key = ?", [key]);
   if (!row || row.reset_at <= now) {
-    db.prepare(
+    await db.run(
       `INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
        ON CONFLICT (key) DO UPDATE SET count = 1, reset_at = excluded.reset_at`,
-    ).run(key, reset);
+      [key, reset],
+    );
     return { count: 1, reset };
   }
-  db.prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?").run(key);
+  await db.run("UPDATE rate_limits SET count = count + 1 WHERE key = ?", [key]);
   return { count: row.count + 1, reset: row.reset_at };
 }
 
@@ -68,13 +66,13 @@ function hitMemory(key, now) {
 
 export default function rateLimit(kind = "general") {
   const limit = LIMITS[kind] ?? LIMITS.general;
-  return (req, res, next) => {
+  return ah(async (req, res, next) => {
     const ip = req.ip ?? req.socket?.remoteAddress ?? "unknown";
     const key = `${kind}:${ip}`;
     const now = Date.now();
     let entry;
     try {
-      entry = hitDurable(key, now);
+      entry = await hitDurable(key, now);
     } catch {
       entry = hitMemory(key, now); // honest degradation: still enforced, per-process
     }
@@ -86,5 +84,13 @@ export default function rateLimit(kind = "general") {
       return res.status(429).json({ message: `Too many requests — retry in ${retry}s.`, code: "rate_limited" });
     }
     next();
-  };
+  });
+}
+
+/** Periodic sweep — bounded table size (leader-leasable, but harmless if two run). */
+export function startRateLimitSweep() {
+  setInterval(() => {
+    db.run("DELETE FROM rate_limits WHERE reset_at <= ?", [Date.now()])
+      .catch(() => { /* swept by another instance — counters still expire on read */ });
+  }, 120_000).unref();
 }

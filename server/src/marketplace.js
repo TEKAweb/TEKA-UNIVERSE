@@ -14,8 +14,8 @@
 import { Router } from "express";
 import rateLimit from "./ratelimit.js";
 import { authenticate } from "./auth.js";
-import { db, pushActivity, pushNotification } from "./db.js";
-import { newId, newToken, nowIso, slugify } from "./util.js";
+import { ah, newId, newToken, nowIso, slugify } from "./util.js";
+import { db, pushActivity, pushNotification, withTransaction } from "./db.js";
 import { projectShape } from "./resources.js";
 import { generateManifest, validateManifest } from "../dist/shared.mjs";
 
@@ -114,15 +114,15 @@ export function marketplaceRoutes() {
   });
 
   /* install — creates a real, owned project from the template manifest */
-  r.post("/templates/:id/install", authenticate, rateLimit(), (req, res) => {
+  r.post("/templates/:id/install", authenticate, rateLimit(), ah(async (req, res) => {
     const tpl = CATALOG.find((t) => t.id === req.params.id);
     const manifest = tpl ? templateManifests().get(tpl.id) : null;
     if (!tpl || !manifest) {
       return res.status(404).json({ message: "Template not found.", code: "not_found" });
     }
 
-    const quota = planQuota(req.user.id);
-    const count = db.prepare("SELECT COUNT(*) AS c FROM projects WHERE user_id = ? AND deleted_at IS NULL").get(req.user.id).c;
+    const quota = await planQuota(req.user.id);
+    const count = Number((await db.get("SELECT COUNT(*) AS c FROM projects WHERE user_id = ? AND deleted_at IS NULL", [req.user.id])).c);
     if (count >= quota.max_projects) {
       return res.status(422).json({
         message: `Your ${quota.name} plan allows ${quota.max_projects} projects. Upgrade in Settings to raise the limit.`,
@@ -134,30 +134,33 @@ export function marketplaceRoutes() {
     const name = (typeof body.name === "string" && body.name.trim() ? body.name.trim() : tpl.name).slice(0, 120);
     const id = newId("pr");
     const now = nowIso();
-    db.prepare(
-      `INSERT INTO projects (id, user_id, name, slug, description, category, status, tech_stack, theme_direction, manifest, preview_token, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id, req.user.id, name, slugify(name),
-      tpl.description.slice(0, 500),
-      tpl.category,
-      JSON.stringify({ framework: "teka-static", css: "custom", source: "marketplace", template: tpl.id }),
-      manifest.theme?.direction ?? null, JSON.stringify(manifest), newToken(), now, now,
-    );
-    db.prepare("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, 1, ?, ?, ?)")
-      .run(id, `Installed from template: ${tpl.name}`, JSON.stringify(manifest), now);
-    pushActivity(req.user.id, "marketplace.installed", "project", id, { template: tpl.id, name });
-    pushNotification(req.user.id, "template_installed", "Template installed",
+    await withTransaction(async () => {
+      await db.run(
+        `INSERT INTO projects (id, user_id, name, slug, description, category, status, tech_stack, theme_direction, manifest, preview_token, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+        [id, req.user.id, name, slugify(name),
+          tpl.description.slice(0, 500),
+          tpl.category,
+          JSON.stringify({ framework: "teka-static", css: "custom", source: "marketplace", template: tpl.id }),
+          manifest.theme?.direction ?? null, JSON.stringify(manifest), newToken(), now, now],
+      );
+      await db.run(
+        "INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, 1, ?, ?, ?)",
+        [id, `Installed from template: ${tpl.name}`, JSON.stringify(manifest), now],
+      );
+    });
+    await pushActivity(req.user.id, "marketplace.installed", "project", id, { template: tpl.id, name });
+    await pushNotification(req.user.id, "template_installed", "Template installed",
       `"${tpl.name}" is ready in your dashboard — open the Visual Studio to make it yours.`);
-    res.status(201).json(projectShape(db.prepare("SELECT * FROM projects WHERE id = ?").get(id)));
-  });
+    res.status(201).json(projectShape(await db.get("SELECT * FROM projects WHERE id = ?", [id])));
+  }));
 
   return r;
 }
 
 /* shared quota check (mirrors projects.js — plan limits are server-enforced) */
-function planQuota(userId) {
-  const sub = db.prepare("SELECT * FROM subscriptions WHERE user_id = ?").get(userId);
-  const plan = db.prepare("SELECT * FROM plans WHERE code = ?").get(sub?.plan_code ?? "free");
+async function planQuota(userId) {
+  const sub = await db.get("SELECT * FROM subscriptions WHERE user_id = ?", [userId]);
+  const plan = await db.get("SELECT * FROM plans WHERE code = ?", [sub?.plan_code ?? "free"]);
   return { name: plan?.name ?? "Free", max_projects: plan?.max_projects ?? 3 };
 }

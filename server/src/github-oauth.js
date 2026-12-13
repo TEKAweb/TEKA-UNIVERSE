@@ -15,8 +15,8 @@
  *    single-use, 10-minute TTL — CSRF protection for the redirect dance.
  *  - The SPA never receives the GitHub access token. The callback issues a
  *    one-time exchange code (hashed, 90-second TTL) that the SPA swaps for a
- *    real TEKA bearer token. The GitHub token stays in SQLite, is never
- *    serialized through userShape and never mirrored to the external DB.
+ *    real TEKA bearer token. The GitHub token stays in the primary database,
+ *    is never serialized through userShape and never mirrored externally.
  *  - Every auth event lands in login_events (IP + agent) for the admin panel.
  *  - Sign-in resolution order: by GitHub id → by verified email (links the
  *    existing account) → create the account. A GitHub-created account has an
@@ -34,7 +34,7 @@ import fs from "node:fs";
 import bcrypt from "bcryptjs";
 import rateLimit from "./ratelimit.js";
 import { authenticate } from "./auth.js";
-import { newToken, nowIso, sha256 } from "./util.js";
+import { ah, newToken, nowIso, sha256 } from "./util.js";
 import {
   db, createAccount, recordToken, userRow, userShape, refreshAllowance,
   recordLoginEvent, unlockFreePlan, isStarLocked, findUserByGithubId,
@@ -68,40 +68,43 @@ function audit(req, event, { userId = null, email }) {
     userId, email, event,
     ip: req.ip ?? null,
     userAgent: req.headers?.["user-agent"] ?? null,
+    requestId: req.requestId ?? null,
   });
 }
 
 /* ── short-lived handshake storage (hashed at rest, swept on use) ── */
 
-function saveOAuthState(state, userId, intent) {
+async function saveOAuthState(state, userId, intent) {
   const now = nowIso();
-  db.prepare(
+  await db.run(
     "INSERT INTO github_oauth_states (state_hash, user_id, intent, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
-  ).run(sha256(state), userId, intent, now, new Date(Date.now() + STATE_TTL_MS).toISOString());
+    [sha256(state), userId, intent, now, new Date(Date.now() + STATE_TTL_MS).toISOString()],
+  );
 }
 
-function consumeOAuthState(state) {
+async function consumeOAuthState(state) {
   const hash = sha256(state);
-  const row = db.prepare("SELECT * FROM github_oauth_states WHERE state_hash = ?").get(hash);
+  const row = await db.get("SELECT * FROM github_oauth_states WHERE state_hash = ?", [hash]);
   if (!row) return null;
-  db.prepare("DELETE FROM github_oauth_states WHERE state_hash = ?").run(hash);
+  await db.run("DELETE FROM github_oauth_states WHERE state_hash = ?", [hash]);
   if (row.expires_at < nowIso()) return null; // expired — single-use either way
   return row;
 }
 
-function saveExchangeCode(userId) {
+async function saveExchangeCode(userId) {
   const code = newToken();
-  db.prepare(
+  await db.run(
     "INSERT INTO github_exchange_codes (code_hash, user_id, expires_at) VALUES (?, ?, ?)",
-  ).run(sha256(code), userId, new Date(Date.now() + EXCHANGE_TTL_MS).toISOString());
+    [sha256(code), userId, new Date(Date.now() + EXCHANGE_TTL_MS).toISOString()],
+  );
   return code;
 }
 
-function consumeExchangeCode(code) {
+async function consumeExchangeCode(code) {
   const hash = sha256(String(code ?? ""));
-  const row = db.prepare("SELECT * FROM github_exchange_codes WHERE code_hash = ?").get(hash);
+  const row = await db.get("SELECT * FROM github_exchange_codes WHERE code_hash = ?", [hash]);
   if (!row || row.used_at) return null;
-  db.prepare("UPDATE github_exchange_codes SET used_at = ? WHERE code_hash = ?").run(nowIso(), hash);
+  await db.run("UPDATE github_exchange_codes SET used_at = ? WHERE code_hash = ?", [nowIso(), hash]);
   if (row.expires_at < nowIso()) return null;
   return row;
 }
@@ -221,40 +224,40 @@ async function resolveAccount({ identity, accessToken, req, intent }) {
   }
 
   // 1. already linked → plain sign-in
-  const linked = findUserByGithubId(ghId);
+  const linked = await findUserByGithubId(ghId);
   if (linked) {
-    linkGithubIdentity(linked.id, { githubId: ghId, username, accessToken, at: now });
+    await linkGithubIdentity(linked.id, { githubId: ghId, username, accessToken, at: now });
     audit(req, "github_login", { userId: linked.id, email: linked.email });
     return { userId: linked.id };
   }
 
   // 2. same verified email → link the existing account (or claim by this sign-in)
-  const byEmail = findUserByEmail(email);
+  const byEmail = await findUserByEmail(email);
   if (byEmail) {
-    const conflict = db.prepare("SELECT id FROM users WHERE github_id = ?").get(ghId);
+    const conflict = await db.get("SELECT id FROM users WHERE github_id = ?", [ghId]);
     if (conflict && conflict.id !== byEmail.id) {
       return { error: "identity_conflict", message: "This GitHub account is already linked to another TEKA account." };
     }
-    linkGithubIdentity(byEmail.id, { githubId: ghId, username, accessToken, at: now });
+    await linkGithubIdentity(byEmail.id, { githubId: ghId, username, accessToken, at: now });
     audit(req, "github_link", { userId: byEmail.id, email: byEmail.email });
     return { userId: byEmail.id };
   }
 
   // 3. new account — unguessable password (no email flow exists yet)
   const name = String(identity.name ?? username ?? "GitHub user").trim().slice(0, 60) || "GitHub user";
-  const id = createAccount({ name, email, passwordHash: bcrypt.hashSync(newToken(), 10) });
-  linkGithubIdentity(id, { githubId: ghId, username, accessToken, at: now });
+  const id = await createAccount({ name, email, passwordHash: bcrypt.hashSync(newToken(), 10) });
+  await linkGithubIdentity(id, { githubId: ghId, username, accessToken, at: now });
   audit(req, "github_signup", { userId: id, email });
   return { userId: id };
 }
 
 /** Free-plan unlock through the authenticated star check — the real gate. */
 async function maybeUnlockByStar(userId, accessToken, username) {
-  if (!isStarLocked(userId)) return { unlocked: false, already_unlocked: true };
+  if (!(await isStarLocked(userId))) return { unlocked: false, already_unlocked: true };
   const out = await upstream.checkStarByToken(accessToken);
   if (out.verdict === "starred") {
-    const result = unlockFreePlan(userId, { username });
-    refreshAllowance(userId);
+    const result = await unlockFreePlan(userId, { username });
+    await refreshAllowance(userId);
     return { unlocked: result.unlocked, granted: result.granted };
   }
   return { unlocked: false, star_verdict: out.verdict }; // honest: not starred / unreachable
@@ -272,10 +275,10 @@ export function githubOAuthRoutes() {
   /** Status for the UI — no secrets, just capability truth. Bearer is
    *  optional: anonymous visitors learn whether GitHub sign-in is on; signed-in
    *  users also learn their own link state. */
-  r.get("/status", rateLimit("general"), (req, res) => {
+  r.get("/status", rateLimit("general"), ah(async (req, res) => {
     const raw = (req.headers.authorization ?? "").match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
-    const viewer = raw ? tokenUser(raw) : null;
-    const row = viewer ? userRow(viewer.id) : null;
+    const viewer = raw ? await tokenUser(raw) : null;
+    const row = viewer ? await userRow(viewer.id) : null;
     const user = row
       ? {
           linked: Boolean(row.github_id),
@@ -284,13 +287,13 @@ export function githubOAuthRoutes() {
         }
       : null;
     res.json({ configured: configured(), client_id: CLIENT_ID, redirect_uri: callbackUri(req), user });
-  });
+  }));
 
   /**
    * Start the dance. Browser navigation → 302 to GitHub. A POST with a
    * bearer token (linking from Settings) returns the authorize URL as JSON.
    */
-  const start = (req, res, next) => {
+  const start = ah(async (req, res) => {
     if (!configured()) {
       const message = "GitHub sign-in is not configured on this deployment yet (missing GITHUB_CLIENT_SECRET). Nothing was started.";
       if (req.method === "POST") {
@@ -303,12 +306,12 @@ export function githubOAuthRoutes() {
     const intent = tokenMatch ? "link" : "signin";
     let userId = null;
     if (intent === "link") {
-      const user = tokenUser(tokenMatch[1]);
+      const user = await tokenUser(tokenMatch[1]);
       if (!user) return res.status(401).json({ message: "Unauthenticated.", code: "unauthenticated" });
       userId = user.id;
     }
     const state = newToken();
-    saveOAuthState(state, userId, intent);
+    await saveOAuthState(state, userId, intent);
     const params = new URLSearchParams({
       client_id: CLIENT_ID,
       redirect_uri: callbackUri(req),
@@ -319,78 +322,74 @@ export function githubOAuthRoutes() {
     const url = `https://github.com/login/oauth/authorize?${params.toString()}`;
     if (req.method === "POST") return res.json({ authorize_url: url });
     res.redirect(url);
-  };
+  });
   r.get("/start", rateLimit("auth"), start);
   r.post("/start", rateLimit("auth"), authenticate, start);
 
   /** GitHub redirects here — validate, resolve, unlock, hand over a code. */
-  r.get("/callback", rateLimit("auth"), async (req, res, next) => {
-    try {
-      const code = String(req.query.code ?? "");
-      const state = String(req.query.state ?? "");
-      const oauthError = String(req.query.error ?? "");
-      if (oauthError) {
-        audit(req, "github_oauth_denied", { email: "(github)" });
-        return completeRedirect(req, res, new URLSearchParams({
-          error: "access_denied",
-          message: "GitHub sign-in was canceled — nothing was created or linked.",
-        }));
-      }
-      const stateRow = state ? consumeOAuthState(state) : null;
-      if (!stateRow) {
-        return completeRedirect(req, res, new URLSearchParams({
-          error: "invalid_state",
-          message: "The sign-in attempt expired or was replayed. Start again — nothing was changed.",
-        }));
-      }
-      if (!code) {
-        return completeRedirect(req, res, new URLSearchParams({
-          error: "missing_code",
-          message: "GitHub did not return an authorization code. Start again.",
-        }));
-      }
-
-      const exchange = await upstream.exchangeCode({ code, redirectUri: callbackUri(req) });
-      if (!exchange.accessToken) {
-        return completeRedirect(req, res, new URLSearchParams({
-          error: "exchange_failed",
-          message: "The GitHub authorization could not be completed (upstream error). Nothing was changed — try again.",
-        }));
-      }
-      const identity = await upstream.fetchIdentity(exchange.accessToken);
-      if (!identity.identity) {
-        return completeRedirect(req, res, new URLSearchParams({
-          error: "identity_failed",
-          message: "GitHub did not answer the identity request. Nothing was changed — try again.",
-        }));
-      }
-
-      const resolved = await resolveAccount({
-        identity: identity.identity,
-        accessToken: exchange.accessToken,
-        req,
-        intent: stateRow.intent,
-      });
-      if (resolved.error) {
-        return completeRedirect(req, res, new URLSearchParams({ error: resolved.error, message: resolved.message }));
-      }
-
-      const user = userRow(resolved.userId);
-      refreshAllowance(resolved.userId);
-      const star = await maybeUnlockByStar(resolved.userId, exchange.accessToken, user.github_username);
-
-      const oneTime = saveExchangeCode(resolved.userId);
-      const qs = new URLSearchParams({ exchange: oneTime, intent: stateRow.intent });
-      if (star.unlocked) qs.set("unlocked", "1");
-      completeRedirect(req, res, qs);
-    } catch (err) {
-      next(err);
+  r.get("/callback", rateLimit("auth"), ah(async (req, res) => {
+    const code = String(req.query.code ?? "");
+    const state = String(req.query.state ?? "");
+    const oauthError = String(req.query.error ?? "");
+    if (oauthError) {
+      audit(req, "github_oauth_denied", { email: "(github)" });
+      return completeRedirect(req, res, new URLSearchParams({
+        error: "access_denied",
+        message: "GitHub sign-in was canceled — nothing was created or linked.",
+      }));
     }
-  });
+    const stateRow = state ? await consumeOAuthState(state) : null;
+    if (!stateRow) {
+      return completeRedirect(req, res, new URLSearchParams({
+        error: "invalid_state",
+        message: "The sign-in attempt expired or was replayed. Start again — nothing was changed.",
+      }));
+    }
+    if (!code) {
+      return completeRedirect(req, res, new URLSearchParams({
+        error: "missing_code",
+        message: "GitHub did not return an authorization code. Start again.",
+      }));
+    }
+
+    const exchange = await upstream.exchangeCode({ code, redirectUri: callbackUri(req) });
+    if (!exchange.accessToken) {
+      return completeRedirect(req, res, new URLSearchParams({
+        error: "exchange_failed",
+        message: "The GitHub authorization could not be completed (upstream error). Nothing was changed — try again.",
+      }));
+    }
+    const identity = await upstream.fetchIdentity(exchange.accessToken);
+    if (!identity.identity) {
+      return completeRedirect(req, res, new URLSearchParams({
+        error: "identity_failed",
+        message: "GitHub did not answer the identity request. Nothing was changed — try again.",
+      }));
+    }
+
+    const resolved = await resolveAccount({
+      identity: identity.identity,
+      accessToken: exchange.accessToken,
+      req,
+      intent: stateRow.intent,
+    });
+    if (resolved.error) {
+      return completeRedirect(req, res, new URLSearchParams({ error: resolved.error, message: resolved.message }));
+    }
+
+    const user = await userRow(resolved.userId);
+    await refreshAllowance(resolved.userId);
+    const star = await maybeUnlockByStar(resolved.userId, exchange.accessToken, user.github_username);
+
+    const oneTime = await saveExchangeCode(resolved.userId);
+    const qs = new URLSearchParams({ exchange: oneTime, intent: stateRow.intent });
+    if (star.unlocked) qs.set("unlocked", "1");
+    completeRedirect(req, res, qs);
+  }));
 
   /** The SPA swaps the one-time code for its TEKA bearer token. */
-  r.post("/exchange", rateLimit("auth"), (req, res) => {
-    const row = consumeExchangeCode(req.body?.code);
+  r.post("/exchange", rateLimit("auth"), ah(async (req, res) => {
+    const row = await consumeExchangeCode(req.body?.code);
     if (!row) {
       audit(req, "github_exchange_failed", { email: "(github)" });
       return res.status(403).json({
@@ -398,28 +397,29 @@ export function githubOAuthRoutes() {
         code: "exchange_code_invalid",
       });
     }
-    refreshAllowance(row.user_id);
-    audit(req, "github_exchange", { userId: row.user_id, email: userRow(row.user_id)?.email ?? "(github)" });
+    await refreshAllowance(row.user_id);
+    audit(req, "github_exchange", { userId: row.user_id, email: (await userRow(row.user_id))?.email ?? "(github)" });
     const token = newToken();
-    recordToken(row.user_id, token);
-    const user = userRow(row.user_id);
+    await recordToken(row.user_id, token);
+    const user = await userRow(row.user_id);
     res.json({
       user: userShape(user),
       token,
-      wallet: walletShape(row.user_id),
-      subscription: subscriptionShape(row.user_id),
-      plan: subscriptionShape(row.user_id).plan,
+      wallet: await walletShape(row.user_id),
+      subscription: await subscriptionShape(row.user_id),
+      plan: (await subscriptionShape(row.user_id)).plan,
     });
-  });
+  }));
 
   /** Unlink GitHub — honest warning path handled in the UI. */
-  r.post("/unlink", rateLimit("auth"), authenticate, (req, res) => {
-    db.prepare(
+  r.post("/unlink", rateLimit("auth"), authenticate, ah(async (req, res) => {
+    await db.run(
       "UPDATE users SET github_id = NULL, github_access_token = NULL, github_login_at = NULL, updated_at = ? WHERE id = ?",
-    ).run(nowIso(), req.user.id);
+      [nowIso(), req.user.id],
+    );
     audit(req, "github_unlink", { userId: req.user.id, email: req.user.email });
-    res.json({ user: userShape(userRow(req.user.id)), message: "GitHub account unlinked. Star verification falls back to the username scan." });
-  });
+    res.json({ user: userShape(await userRow(req.user.id)), message: "GitHub account unlinked. Star verification falls back to the username scan." });
+  }));
 
   return r;
 }

@@ -1,3 +1,4 @@
+import { childDbEnv } from "./db-scope.mjs"; // unique PG schema per file + per spawned child (no-op on SQLite)
 /**
  * TEKA UNIVERSE — "Sign in with GitHub" (v1.5) contract tests.
  * Boots real servers on ephemeral ports; upstream GitHub calls are replaced
@@ -25,7 +26,7 @@ function boot({ identity, withSecret = true, starFixture } = {}) {
   const BASE = `http://127.0.0.1:${PORT}/api/v1`;
   const server = spawn(process.execPath, [join(root, "src", "index.js")], {
     env: {
-      ...process.env,
+      ...process.env, ...childDbEnv(),
       PORT: String(PORT),
       TEKA_DATA_DIR: scratch,
       TEKA_STATIC_DIR: join(root, "does-not-exist"),

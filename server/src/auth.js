@@ -1,7 +1,9 @@
 /** Auth routes — real credentials, bcrypt hashing, opaque bearer tokens stored as SHA-256.
- *  v1.4 — every auth event lands in login_events (IP + agent) for the admin panel;
+ *  Every auth event lands in login_events (IP + agent) for the admin panel;
  *  emails listed in TEKA_ADMIN_EMAILS are auto-promoted to admin (env-set bootstrap,
- *  server-side only). */
+ *  server-side only).
+ *  Session policy (v3): TEKA_SESSION_TTL_DAYS (default 30) bounds every token;
+ *  expired tokens are swept periodically and never authenticate. */
 
 import { Router } from "express";
 import bcrypt from "bcryptjs";
@@ -10,7 +12,9 @@ import {
   db, createAccount, recordToken, revokeToken, tokenUser, userRow, userShape,
   walletShape, subscriptionShape, refreshAllowance, recordLoginEvent,
 } from "./db.js";
-import { newToken, nowIso, sha256 } from "./util.js";
+import { ah, newToken, nowIso, sha256 } from "./util.js";
+
+export const SESSION_TTL_DAYS = Math.max(1, Number(process.env.TEKA_SESSION_TTL_DAYS) || 30);
 
 /* Comma-separated emails that get the is_admin flag on register/login.
    Empty by default — admin access is opt-in per deployment. */
@@ -22,28 +26,30 @@ const ADMIN_EMAILS = new Set(
 );
 
 /** Env-based admin bootstrap — idempotent, audited in activity_log. */
-function maybePromoteAdmin(row) {
+async function maybePromoteAdmin(row) {
   if (!row?.email || !ADMIN_EMAILS.has(row.email.toLowerCase()) || row.is_admin) return;
-  db.prepare("UPDATE users SET is_admin = 1, updated_at = ? WHERE id = ?").run(nowIso(), row.id);
-  pushActivitySafe(row.id);
-}
-
-function pushActivitySafe(userId) {
+  await db.run("UPDATE users SET is_admin = 1, updated_at = ? WHERE id = ?", [nowIso(), row.id]);
   try {
-    db.prepare(
+    await db.run(
       "INSERT INTO activity_log (user_id, action, subject_type, subject_id, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(userId, "admin.promoted", "system", "env_bootstrap", null, nowIso());
+      [row.id, "admin.promoted", "system", "env_bootstrap", null, nowIso()],
+    );
   } catch { /* audit must not break auth */ }
 }
 
 function audit(req, event, { userId = null, email }) {
-  recordLoginEvent({ userId, email, event, ip: req.ip ?? null, userAgent: req.headers?.["user-agent"] ?? null });
+  recordLoginEvent({
+    userId, email, event,
+    ip: req.ip ?? null,
+    userAgent: req.headers?.["user-agent"] ?? null,
+    requestId: req.requestId ?? null,
+  });
 }
 
 export function authRoutes() {
   const r = Router();
 
-  r.post("/register", rateLimit("auth"), (req, res) => {
+  r.post("/register", rateLimit("auth"), ah(async (req, res) => {
     const body = req.body ?? {};
     const errors = {};
     const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -55,49 +61,49 @@ export function authRoutes() {
     if (Object.keys(errors).length) {
       return res.status(422).json({ message: "Validation failed.", errors, code: "validation_failed" });
     }
-    const exists = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
+    const exists = await db.get("SELECT id FROM users WHERE email = ?", [email]);
     if (exists) {
       return res.status(422).json({ message: "This email is already registered.", errors: { email: ["already taken"] }, code: "email_taken" });
     }
-    const id = createAccount({ name, email, passwordHash: bcrypt.hashSync(password, 10) });
-    maybePromoteAdmin({ id, email, is_admin: 0 });
+    const id = await createAccount({ name, email, passwordHash: bcrypt.hashSync(password, 10) });
+    await maybePromoteAdmin({ id, email, is_admin: 0 });
     audit(req, "register", { userId: id, email });
     const token = newToken();
-    recordToken(id, token);
-    res.status(201).json({ user: userShape(userRow(id)), token });
-  });
+    await recordToken(id, token, SESSION_TTL_DAYS);
+    res.status(201).json({ user: userShape(await userRow(id)), token });
+  }));
 
-  r.post("/login", rateLimit("auth"), (req, res) => {
+  r.post("/login", rateLimit("auth"), ah(async (req, res) => {
     const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
-    const row = db.prepare("SELECT * FROM users WHERE email = ?").get(email);
+    const row = await db.get("SELECT * FROM users WHERE email = ?", [email]);
     if (!row || !bcrypt.compareSync(password, row.password_hash)) {
       audit(req, "login_failed", { userId: row?.id ?? null, email: email || "(empty)" });
       return res.status(422).json({ message: "These credentials do not match our records.", code: "invalid_credentials" });
     }
-    maybePromoteAdmin(row);
-    refreshAllowance(row.id);
+    await maybePromoteAdmin(row);
+    await refreshAllowance(row.id);
     audit(req, "login", { userId: row.id, email: row.email });
     const token = newToken();
-    recordToken(row.id, token);
+    await recordToken(row.id, token, SESSION_TTL_DAYS);
     res.json({ user: userShape(row), token });
-  });
+  }));
 
-  r.post("/logout", (req, res) => {
+  r.post("/logout", ah(async (req, res) => {
     const raw = bearer(req);
     if (raw) {
-      const user = tokenUser(raw);
+      const user = await tokenUser(raw);
       if (user) audit(req, "logout", { userId: user.id, email: user.email });
-      revokeToken(raw);
+      await revokeToken(raw);
     }
     res.json({ message: "Logged out." });
-  });
+  }));
 
-  r.get("/me", authenticate, (req, res) => {
-    refreshAllowance(req.user.id);
-    const subscription = subscriptionShape(req.user.id);
-    res.json({ user: userShape(req.user), wallet: walletShape(req.user.id), subscription, plan: subscription.plan });
-  });
+  r.get("/me", authenticate, ah(async (req, res) => {
+    await refreshAllowance(req.user.id);
+    const subscription = await subscriptionShape(req.user.id);
+    res.json({ user: userShape(req.user), wallet: await walletShape(req.user.id), subscription, plan: subscription.plan });
+  }));
 
   return r;
 }
@@ -109,13 +115,17 @@ export function bearer(req) {
 }
 
 /** Middleware: resolves the bearer token to a user or answers 401. */
-export function authenticate(req, res, next) {
+export const authenticate = ah(async (req, res, next) => {
   const raw = bearer(req);
-  if (!raw) return res.status(401).json({ message: "Unauthenticated.", code: "unauthenticated" });
-  const user = tokenUser(raw);
-  if (!user) return res.status(401).json({ message: "Session expired or token invalid — sign in again.", code: "token_invalid" });
-  db.prepare("UPDATE tokens SET last_used_at = ? WHERE token_hash = ?").run(nowIso(), sha256(raw));
+  if (!raw) {
+    return res.status(401).json({ message: "Unauthenticated.", code: "unauthenticated" });
+  }
+  const user = await tokenUser(raw);
+  if (!user) {
+    return res.status(401).json({ message: "Session expired or token invalid — sign in again.", code: "token_invalid" });
+  }
+  await db.run("UPDATE tokens SET last_used_at = ? WHERE token_hash = ?", [nowIso(), sha256(raw)]);
   req.user = user;
   req.rawToken = raw;
   next();
-}
+});

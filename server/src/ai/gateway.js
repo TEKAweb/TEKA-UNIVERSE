@@ -61,22 +61,22 @@ class Gateway {
   }
 
   /* DB accessors */
-  isCanceled() {
-    const row = this.db.prepare("SELECT status FROM generation_runs WHERE id = ?").get(this.runId);
+  async isCanceled() {
+    const row = await this.db.get("SELECT status FROM generation_runs WHERE id = ?", [this.runId]);
     return row?.status === "canceled";
   }
 
-  markStage(key, status, ms) {
+  async markStage(key, status, ms) {
     const stage = this.stages.find((s) => s.key === key);
     if (stage) { stage.status = status; stage.ms = ms; }
-    this.db.prepare("UPDATE generation_runs SET stages = ? WHERE id = ?")
-      .run(JSON.stringify(this.stages), this.runId);
+    await this.db.run("UPDATE generation_runs SET stages = ? WHERE id = ?", [JSON.stringify(this.stages), this.runId]);
   }
 
-  event(stage, message, level = "info", payload = null) {
-    this.db.prepare(
+  async event(stage, message, level = "info", payload = null) {
+    await this.db.run(
       "INSERT INTO generation_events (run_id, stage, message, level, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(this.runId, stage, message, level, payload ? JSON.stringify(payload) : null, nowIso());
+      [this.runId, stage, message, level, payload ? JSON.stringify(payload) : null, nowIso()],
+    );
   }
 
   async llmJson(stage, userPrompt, validate, { maxAttempts, vision = false } = {}) {
@@ -92,7 +92,7 @@ class Gateway {
     const attempts = maxAttempts ?? this.provider.maxAttempts;
     let lastError = null;
     for (let attempt = 1; attempt <= attempts; attempt++) {
-      if (this.isCanceled()) throw new Error("canceled");
+      if (await this.isCanceled()) throw new Error("canceled");
       const t0 = Date.now();
       try {
         const messages = vision && this.referenceImage
@@ -120,14 +120,14 @@ class Gateway {
         const parsed = extractJson(content);
         const problem = validate(parsed);
         if (problem) throw new Error(`schema violation: ${problem}`);
-        this.event(stage, `model reply validated (${Math.round((Date.now() - t0) / 100) / 10}s${attempt > 1 ? `, attempt ${attempt}` : ""})`, "info", {
+        await this.event(stage, `model reply validated (${Math.round((Date.now() - t0) / 100) / 10}s${attempt > 1 ? `, attempt ${attempt}` : ""})`, "info", {
           tokens_in: usage?.prompt_tokens ?? null, tokens_out: usage?.completion_tokens ?? null,
         });
         return parsed;
       } catch (err) {
         lastError = err;
         if (String(err.message ?? err).includes("canceled")) throw err;
-        this.event(stage, `attempt ${attempt} rejected: ${String(err.message ?? err).slice(0, 180)}`, "warning");
+        await this.event(stage, `attempt ${attempt} rejected: ${String(err.message ?? err).slice(0, 180)}`, "warning");
       }
     }
     throw new Error(`${stage}: model output failed validation after ${attempts} attempts — ${String(lastError?.message ?? lastError).slice(0, 200)}`);
@@ -150,11 +150,11 @@ class Gateway {
       { vision: this.requiresVision });
     // script detection is deterministic ground truth — the model never overrides it
     if (out.language !== script) {
-      this.event("intent", `model said "${out.language}" but the script classifier detected "${script}" — using script evidence`, "warning");
+      await this.event("intent", `model said "${out.language}" but the script classifier detected "${script}" — using script evidence`, "warning");
       out.language = script;
     }
     if (this.language && this.language !== out.language) {
-      this.event("intent", `explicit language override honored: ${this.language}`, "warning");
+      await this.event("intent", `explicit language override honored: ${this.language}`, "warning");
       out.language = this.language;
     }
     this.language = out.language;
@@ -219,7 +219,7 @@ class Gateway {
       dir: this.language === "fa" ? "rtl" : "ltr",
     };
     if (this.language === "fa") theme.fonts = { display: "Vazirmatn", body: "Vazirmatn" };
-    this.event("design_system", `tokens locked: ${dir} / ${out.palette} / ${out.font_pair}${this.language === "fa" ? " / Vazirmatn (RTL)" : ""}`);
+    await this.event("design_system", `tokens locked: ${dir} / ${out.palette} / ${out.font_pair}${this.language === "fa" ? " / Vazirmatn (RTL)" : ""}`);
     return { theme, choices: out };
   }
 
@@ -234,7 +234,7 @@ class Gateway {
         return null;
       });
     const { manifest: normalized, warnings } = normalizeManifest(manifest, design.theme, plan);
-    for (const w of warnings.slice(0, 10)) this.event("components", `auto-repair: ${w}`, "warning");
+    for (const w of warnings.slice(0, 10)) await this.event("components", `auto-repair: ${w}`, "warning");
     return normalized;
   }
 
@@ -256,7 +256,7 @@ class Gateway {
         throw new Error(local.error ?? "local pipeline failed");
       }
 
-      this.event("provider", `provider ${this.provider.id} · timeout ${this.provider.timeoutMs}ms · max attempts ${this.provider.maxAttempts}${this.provider.model ? ` · model override requested: ${this.provider.model}` : ""}`);
+      await this.event("provider", `provider ${this.provider.id} · timeout ${this.provider.timeoutMs}ms · max attempts ${this.provider.maxAttempts}${this.provider.model ? ` · model override requested: ${this.provider.model}` : ""}`);
 
       const intent = await this.runStage("intent", () => this.stageIntent());
       await this.runStage("requirements", async () => {
@@ -332,14 +332,15 @@ class Gateway {
 
       // success — write the artifact
       const driver = this.modelName ? `zai-${this.modelName}` : "zai-glm";
-      this.db.prepare(
+      await this.db.run(
         `UPDATE generation_runs SET status = 'succeeded', driver = ?, result_manifest = ?, result_pages = ?,
          tokens_in = ?, tokens_out = ?, finished_at = ? WHERE id = ?`,
-      ).run(
-        driver, JSON.stringify(manifest), JSON.stringify(manifest.pages.map((p) => p.name)),
-        this.tokensIn, this.tokensOut, nowIso(), this.runId,
+        [
+          driver, JSON.stringify(manifest), JSON.stringify(manifest.pages.map((p) => p.name)),
+          this.tokensIn, this.tokensOut, nowIso(), this.runId,
+        ],
       );
-      this.event("run", `run succeeded in ${((Date.now() - t0) / 1000).toFixed(1)}s — driver ${driver}, ${this.tokensIn} in / ${this.tokensOut} out tokens`, "info");
+      await this.event("run", `run succeeded in ${((Date.now() - t0) / 1000).toFixed(1)}s — driver ${driver}, ${this.tokensIn} in / ${this.tokensOut} out tokens`, "info");
       return { ok: true };
     } catch (err) {
       /* honest degradation: with no model gateway configured, the deterministic
@@ -348,19 +349,19 @@ class Gateway {
          a model, so the run fails honestly and the credits refund. */
       if (err?.providerUnreachable && this.requiresVision) {
         const message = "The screenshot needs a vision model, but no model gateway is configured in this environment. Credits were refunded — retry once a vision provider is reachable.";
-        const canceled = this.isCanceled();
+        const canceled = await this.isCanceled();
         if (!canceled) {
-          this.db.prepare(
+          await this.db.run(
             "UPDATE generation_runs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?",
-          ).run(message.slice(0, 500), nowIso(), this.runId);
-          this.event("run", message, "error");
+            [message.slice(0, 500), nowIso(), this.runId],
+          );
+          await this.event("run", message, "error");
         }
         return { ok: false, canceled, error: message };
       }
       if (err?.providerUnreachable) {
         this.stages = STAGE_KEYS.map((key) => ({ key, status: "pending", ms: 0 }));
-        this.db.prepare("UPDATE generation_runs SET stages = ? WHERE id = ?")
-          .run(JSON.stringify(this.stages), this.runId);
+        await this.db.run("UPDATE generation_runs SET stages = ? WHERE id = ?", [JSON.stringify(this.stages), this.runId]);
         const local = await runLocalPipeline({
           db: this.db, runId: this.runId, prompt: this.prompt,
           styleDirection: this.styleDirection, language: this.language, mode: this.mode,
@@ -371,30 +372,31 @@ class Gateway {
         if (local.ok) return { ok: true, driver: "teka-local-v1" };
         err = new Error(local.error ?? "local pipeline failed");
       }
-      const canceled = this.isCanceled();
+      const canceled = await this.isCanceled();
       const message = String(err?.message ?? err).slice(0, 500);
       if (!canceled) {
-        this.db.prepare(
+        await this.db.run(
           "UPDATE generation_runs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?",
-        ).run(message, nowIso(), this.runId);
-        this.event("run", `run failed: ${message}`, "error");
+          [message, nowIso(), this.runId],
+        );
+        await this.event("run", `run failed: ${message}`, "error");
       }
       return { ok: false, canceled, error: message };
     }
   }
 
   async runStage(key, fn) {
-    if (this.isCanceled()) throw new Error("canceled");
-    this.markStage(key, "running", 0);
+    if (await this.isCanceled()) throw new Error("canceled");
+    await this.markStage(key, "running", 0);
     const t0 = Date.now();
     try {
       const payload = await fn();
       const ms = Date.now() - t0;
-      this.markStage(key, "done", ms);
-      this.event(key, `stage completed in ${(ms / 1000).toFixed(1)}s`, "info", payload);
+      await this.markStage(key, "done", ms);
+      await this.event(key, `stage completed in ${(ms / 1000).toFixed(1)}s`, "info", payload);
       return payload;
     } catch (err) {
-      this.markStage(key, "failed", Date.now() - t0);
+      await this.markStage(key, "failed", Date.now() - t0);
       throw err;
     }
   }

@@ -1,3 +1,4 @@
+import { childDbEnv } from "./db-scope.mjs"; // unique PG schema per file + per spawned child (no-op on SQLite)
 /**
  * TEKA UNIVERSE — GitHub Star Gate tests.
  * Boots real servers on ephemeral ports with TEKA_STAR_FIXTURE verdicts
@@ -23,7 +24,7 @@ function boot(fixture) {
   const BASE = `http://127.0.0.1:${PORT}/api/v1`;
   const server = spawn(process.execPath, [join(root, "src", "index.js")], {
     env: {
-      ...process.env, PORT: String(PORT), TEKA_DATA_DIR: scratch,
+      ...process.env, ...childDbEnv(), PORT: String(PORT), TEKA_DATA_DIR: scratch,
       TEKA_STATIC_DIR: join(root, "does-not-exist"), TEKA_STAR_FIXTURE: fixture,
     },
     stdio: ["ignore", "pipe", "pipe"],

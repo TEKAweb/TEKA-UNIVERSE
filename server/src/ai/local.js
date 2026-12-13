@@ -17,7 +17,7 @@ import { contrastRatio, nowIso } from "../util.js";
 
 /**
  * @param {{
- *   db: import("node:sqlite").DatabaseSync,
+ *   db: the async store facade,
  *   runId: string,
  *   prompt: string,
  *   styleDirection: string | null,
@@ -34,27 +34,27 @@ export async function runLocalPipeline(deps) {
   const t0 = Date.now();
 
   const runStage = async (key, fn) => {
-    if (isCanceled()) throw Object.assign(new Error("canceled"), { canceled: true });
-    markStage(key, "running", 0);
+    if (await isCanceled()) throw Object.assign(new Error("canceled"), { canceled: true });
+    await markStage(key, "running", 0);
     const s = Date.now();
     try {
       const payload = await fn();
       const ms = Date.now() - s;
-      markStage(key, "done", ms);
-      event(key, `local engine — stage completed in ${(ms / 1000).toFixed(2)}s`, "info", payload);
+      await markStage(key, "done", ms);
+      await event(key, `local engine — stage completed in ${(ms / 1000).toFixed(2)}s`, "info", payload);
       return payload;
     } catch (err) {
-      markStage(key, "failed", Date.now() - s);
+      await markStage(key, "failed", Date.now() - s);
       throw err;
     }
   };
 
   try {
-    event("run", "no model gateway configured — the deterministic local engine (teka-local-v1) is taking over; the run stays real, honest and refundable", "warning");
+    await event("run", "no model gateway configured — the deterministic local engine (teka-local-v1) is taking over; the run stays real, honest and refundable", "warning");
 
     /* stages 1-5: the local engine plans and composes for real; its per-stage
        timings are replayed into the same stage slots the LLM pipeline uses. */
-    if (isCanceled()) throw Object.assign(new Error("canceled"), { canceled: true });
+    if (await isCanceled()) throw Object.assign(new Error("canceled"), { canceled: true });
     const engine = generateManifest({
       prompt,
       mode: mode === "prompt_to_component" || mode === "prompt_to_section" ? mode : "prompt_to_website",
@@ -64,11 +64,11 @@ export async function runLocalPipeline(deps) {
     const byKey = new Map(engine.stages.map((s) => [s.key, s]));
     for (const key of ["intent", "requirements", "page_plan", "design_system", "components"]) {
       const s = byKey.get(key);
-      markStage(key, "done", s?.ms ?? 1);
-      event(key, `local engine — ${s?.message ?? "done"}`, "info");
+      await markStage(key, "done", s?.ms ?? 1);
+      await event(key, `local engine — ${s?.message ?? "done"}`, "info");
     }
     if (language && engine.intent.language !== language) {
-      event("intent", `explicit language override honored: ${language}`, "warning");
+      await event("intent", `explicit language override honored: ${language}`, "warning");
     }
 
     /* stage 6: codegen — compile every page for real and measure it */
@@ -116,7 +116,7 @@ export async function runLocalPipeline(deps) {
       const p = manifest.theme.palette;
       const ratio = contrastRatio(p.text, p.bg);
       if (ratio < 4.5) {
-        event("error_detection", `body contrast ${ratio.toFixed(2)}:1 is below WCAG AA — flagged for the designer`, "warning");
+        await event("error_detection", `body contrast ${ratio.toFixed(2)}:1 is below WCAG AA — flagged for the designer`, "warning");
       }
       return { manifest_errors: errs.length, contrast_ratio: Number(ratio.toFixed(2)) };
     });
@@ -131,13 +131,14 @@ export async function runLocalPipeline(deps) {
     });
 
     /* success — write the artifact, driver labeled truthfully */
-    db.prepare(
+    await db.run(
       `UPDATE generation_runs SET status = 'succeeded', driver = 'teka-local-v1', result_manifest = ?, result_pages = ?,
        tokens_in = 0, tokens_out = 0, finished_at = ? WHERE id = ?`,
-    ).run(
-      JSON.stringify(manifest), JSON.stringify(manifest.pages.map((p) => p.name)), nowIso(), runId,
+      [
+        JSON.stringify(manifest), JSON.stringify(manifest.pages.map((p) => p.name)), nowIso(), runId,
+      ],
     );
-    event("run", `local engine finished in ${((Date.now() - t0) / 1000).toFixed(1)}s — driver teka-local-v1, ${manifest.pages.length} page(s) validated and compiled`, "info");
+    await event("run", `local engine finished in ${((Date.now() - t0) / 1000).toFixed(1)}s — driver teka-local-v1, ${manifest.pages.length} page(s) validated and compiled`, "info");
     return { ok: true };
   } catch (err) {
     if (err?.canceled || String(err.message ?? err).includes("canceled")) {

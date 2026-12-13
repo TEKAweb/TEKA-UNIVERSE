@@ -6,6 +6,9 @@ export function nowIso() {
   return new Date().toISOString();
 }
 
+/** Wraps an async express handler so rejections reach the error middleware. */
+export const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
 export function newId(prefix) {
   return `${prefix}_${randomBytes(9).toString("hex")}`;
 }

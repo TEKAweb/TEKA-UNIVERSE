@@ -3,13 +3,19 @@
  * Serves the REST contract (docs/API.md) plus the built frontend when present.
  * `index.js` listens on a real port locally; `api/index.js` (Vercel) exports
  * this app to the serverless runtime. One app, two transports, one truth.
+ *
+ * Bootstrap (v3): the persistence layer initializes and migrates BEFORE the
+ * first request is answered — both transports await the same `ready` promise.
+ * Observability: every request carries a correlation id (x-request-id), one
+ * structured log line per request, and honest health/readiness endpoints.
  */
 
 import express from "express";
 import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { authRoutes, authenticate, bearer } from "./auth.js";
+import { authRoutes, authenticate } from "./auth.js";
 import { meRoutes } from "./me.js";
 import { planRoutes, creditRoutes } from "./credits.js";
 import { projectRoutes } from "./projects.js";
@@ -23,9 +29,13 @@ import { starGateRoutes } from "./stargate.js";
 import { githubOAuthRoutes } from "./github-oauth.js";
 import { adminRoutes } from "./admin.js";
 import { startExternalDbScheduler } from "./externaldb.js";
-import { allPlans } from "./db.js";
-import { nowIso } from "./util.js";
-import { recoverOrphans, startQueueWorker, pokeQueue } from "./queue.js";
+import { allPlans, initDb, db, sweepExpired } from "./db.js";
+import { engine } from "./store.js";
+import { nowIso, ah } from "./util.js";
+import { recoverOrphans, startQueueWorker, pokeQueue, queueHealth, shutdownQueue } from "./queue.js";
+import { acquireOrRenewLease } from "./leases.js";
+import { startRateLimitSweep } from "./ratelimit.js";
+import { closeStore } from "./store.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -55,6 +65,68 @@ app.use((req, res, next) => {
   next();
 });
 
+/* request correlation + one structured log line per request.
+   Sensitive headers (authorization, cookie) are never logged. */
+app.use((req, res, next) => {
+  const requestId = req.headers["x-request-id"]?.toString().slice(0, 64) || randomUUID();
+  req.requestId = requestId;
+  res.setHeader("X-Request-Id", requestId);
+  const t0 = Date.now();
+  res.on("finish", () => {
+    if (req.path === "/api/v1/health") return; // liveness probes would drown the log
+    const line = {
+      ts: nowIso(), request_id: requestId, method: req.method, path: req.path,
+      status: res.statusCode, ms: Date.now() - t0,
+      ...(req.user?.id ? { user_id: req.user.id } : {}),
+    };
+    console.log(JSON.stringify(line));
+  });
+  next();
+});
+
+/* ── async bootstrap: migrate + seed + queue recovery, once per process ── */
+let readyResolve;
+const ready = new Promise((resolve) => { readyResolve = resolve; });
+const BOOT_LABEL = "[teka] store init";
+const bootT0 = Date.now();
+
+async function bootstrap() {
+  await initDb();
+  const recovered = await recoverOrphans();
+  startQueueWorker();
+  startExternalDbScheduler();
+  startRateLimitSweep();
+  /* maintenance sweep (expired sessions, OAuth handshakes, stale references)
+     under a leader lease — one instance pays the cost when scaled out */
+  setInterval(() => {
+    acquireOrRenewLease("maintenance-sweep", 180_000)
+      .then((leader) => { if (leader) return sweepExpired({ olderThanDays: 60 }); })
+      .catch((err) => console.error("[teka] sweep failed:", err.message));
+  }, 120_000).unref();
+  console.log(`${BOOT_LABEL} ok — engine=${engine()}, recovery=${JSON.stringify(recovered)}, ${Date.now() - bootT0}ms`);
+}
+void bootstrap()
+  .then(() => readyResolve({ ok: true }))
+  .catch((err) => {
+    console.error("[teka] FATAL: persistence layer failed to initialize:", err);
+    readyResolve({ ok: false, error: String(err?.message ?? err) });
+  });
+
+/* every request waits for the store — serverless included — and fails
+   honestly (503) when the database itself could not be initialized */
+app.use((req, res, next) => {
+  ready
+    .then((state) => {
+      if (state.ok) return next();
+      if (req.path.startsWith("/api")) {
+        res.status(503).json({ message: "The persistence layer is not available — the deployment is misconfigured.", code: "store_unavailable" });
+      } else {
+        res.status(503).type("html").send("<h1>TEKA UNIVERSE is starting up</h1><p>The persistence layer is not available. Check DATABASE_URL and the server logs.</p>");
+      }
+    })
+    .catch(next);
+});
+
 /* API v1 */
 const api = express.Router();
 api.use((req, res, next) => {
@@ -63,7 +135,7 @@ api.use((req, res, next) => {
   next();
 });
 api.use("/auth", authRoutes());
-api.use("/auth/github", githubOAuthRoutes()); // Sign in with GitHub (v1.5)
+api.use("/auth/github", githubOAuthRoutes()); // Sign in with GitHub
 api.use("/me", meRoutes());
 api.use("/me", starGateRoutes());
 api.use("/plans", planRoutes());
@@ -75,19 +147,42 @@ api.use("/notifications", notificationRoutes());
 api.use("/ai", aiRoutes());
 api.use("/marketplace", marketplaceRoutes());
 api.use("/admin", adminRoutes());
-api.get("/health", (_req, res) => res.json({ ok: true, time: nowIso(), plans: allPlans().length }));
+
+/* liveness — answers once the process is up, no database round-trip */
+api.get("/health", (_req, res) => {
+  res.json({ ok: true, time: nowIso(), engine: engine() });
+});
+
+/* readiness — real database + queue state; 503 when not ready */
+api.get("/health/ready", ah(async (_req, res) => {
+  const state = await ready;
+  if (!state.ok) {
+    return res.status(503).json({ ready: false, store: "unavailable", error: state.error });
+  }
+  let dbOk = true;
+  try { await db.get("SELECT 1 AS ok"); } catch { dbOk = false; }
+  const queue = await queueHealth();
+  res.status(dbOk ? 200 : 503).json({
+    ready: dbOk,
+    engine: engine(),
+    database: dbOk ? "ok" : "unreachable",
+    queue,
+    time: nowIso(),
+  });
+}));
+
+/* queue observability for the ops dashboards */
+api.get("/health/queue", ah(async (_req, res) => {
+  res.json(await queueHealth());
+}));
+
 app.use("/api/v1", api);
 
 /* public preview runtime + TEKA Cloud published sites */
 app.use("/preview", previewRoutes());
 app.use("/p", publicCloudRoutes());
 
-/* durable generation queue: recover orphaned runs once, then keep draining */
-recoverOrphans();
-startQueueWorker();
-
 /* external database mirror — only runs when EXTERNAL_DB_URL + API key are set */
-startExternalDbScheduler();
 
 /* unknown API paths answer JSON, never the SPA */
 app.use("/api", (_req, res) => {
@@ -114,8 +209,21 @@ function setImmuableAssets(res, path) {
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, _next) => {
   const status = err?.type === "entity.too.large" ? 413 : err?.status ?? 500;
-  if (status >= 500) console.error("[teka] unhandled error:", err);
+  if (status >= 500) {
+    console.error(JSON.stringify({
+      ts: nowIso(), level: "error", request_id: req?.requestId ?? null,
+      path: req?.path ?? null, message: String(err?.message ?? err).slice(0, 400),
+    }));
+  }
   res.status(status).json({ message: status === 413 ? "Payload too large." : "Server error — the incident was logged.", code: status >= 500 ? "server_error" : "bad_request" });
 });
 
+/** Graceful lifecycle: stop the queue, then close the pool. Used by index.js. */
+export async function shutdownApp(timeoutMs = 25_000) {
+  const queue = await shutdownQueue(timeoutMs);
+  await closeStore();
+  return queue;
+}
+
+export { ready };
 export default app;

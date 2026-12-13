@@ -1,3 +1,4 @@
+import { childDbEnv } from "./db-scope.mjs"; // unique PG schema per file + per spawned child (no-op on SQLite)
 /**
  * TEKA UNIVERSE — API contract tests (node:test, no framework needed).
  * Boots the real server on an ephemeral port with a scratch database.
@@ -24,6 +25,8 @@ let server;
 before(async () => {
   server = spawn(process.execPath, [join(root, "src", "index.js")], {
     env: {
+      /* ONE server for the whole file, sharing the file-level schema: the
+         in-process direct-db test below must see exactly this database. */
       ...process.env, PORT: String(PORT), TEKA_DATA_DIR: scratch,
       TEKA_STATIC_DIR: join(root, "does-not-exist"),
       TEKA_STAR_FIXTURE: "starred", // star-gate fixture — the suite unlocks Ada through the real route
@@ -263,15 +266,16 @@ describe("generations (credits + honesty without model)", () => {
     assert.equal(unlock.status, 200);
     assert.equal(unlock.body.newly_unlocked, true);
     // drain the wallet through the real ledger (unit-level, same rules as the API)
-    const { db } = await import(join(root, "src", "db.js"));
+    const { db, initDb } = await import(join(root, "src", "db.js"));
+    await initDb();
     const { grantCredits } = await import(join(root, "src", "db.js"));
-    const row = db.prepare("SELECT * FROM users WHERE email = 'mallory@test.dev'").get();
-    grantCredits(row.id, -(db.prepare("SELECT balance FROM wallets WHERE user_id = ?").get(row.id).balance), "test_drain", null);
+    const row = await db.get("SELECT * FROM users WHERE email = 'mallory@test.dev'", []);
+    await grantCredits(row.id, -((await db.get("SELECT balance FROM wallets WHERE user_id = ?", [row.id])).balance), "test_drain", null);
     const r = await api("/generations", { method: "POST", token: globalThis.malloryToken, body: { mode: "prompt_to_website", prompt: "A tiny test site" } });
     assert.equal(r.status, 402);
     assert.equal(r.body.code, "insufficient_credits");
     // restore so later tests have a sane state
-    grantCredits(row.id, 500, "test_topup", null);
+    await grantCredits(row.id, 500, "test_topup", null);
     const w = await api("/credits", { token: globalThis.malloryToken });
     assert.equal(w.body.balance, 500);
   });
