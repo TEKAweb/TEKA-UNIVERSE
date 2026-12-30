@@ -55,7 +55,7 @@ export function PaymentSuccessPage() {
         <Check className="size-9 text-success" strokeWidth={2.5} />
       </motion.div>
 
-      <h1 className="mt-6 font-display text-2xl font-semibold">پرداخت با موفقیت انجام شد</h1>
+      <h1 className="mt-6 font-display text-2xl font-semibold">اعتبار شما اضافه شد</h1>
       <p className="mt-2 max-w-md text-sm leading-7 text-ink-muted">
         پرداخت با موفقیت انجام شد و اعتبار به حساب شما اضافه گردید.
         {credits > 0 ? <> {persianNumber(credits)} اعتبار هم‌اکنون در دسترس است.</> : null}

@@ -254,14 +254,14 @@ export async function subscriptionShape(userId) {
  *  New accounts start on the Free plan in `pending_star` state: the signup
  *  bonus and monthly allowance are granted by unlockFreePlan() once the
  *  GitHub star is verified. Pre-v1.3 accounts keep 'active'. */
-export async function createAccount({ name, email, passwordHash }) {
+export async function createAccount({ name, email, passwordHash, locale = "en" }) {
   const id = newId("u");
   const now = nowIso();
   const resetAt = new Date(Date.now() + ALLOWANCE_RESET_DAYS * 86400_000).toISOString().slice(0, 10);
   await withTransaction(async () => {
     await run(
-      "INSERT INTO users (id, name, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-      [id, name, email, passwordHash, now, now],
+      "INSERT INTO users (id, name, email, password_hash, locale, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [id, name, email, passwordHash, locale === "fa" ? "fa" : "en", now, now],
     );
     await run(
       "INSERT INTO subscriptions (user_id, status, plan_code, current_period_start, updated_at) VALUES (?, 'pending_star', 'free', ?, ?)",

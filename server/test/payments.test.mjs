@@ -102,13 +102,14 @@ async function waitFor(fn, timeoutMs) {
   throw new Error("condition not met in time");
 }
 
-async function api(path, { method = "GET", token, body, redirect = "manual" } = {}) {
+async function api(path, { method = "GET", token, body, redirect = "manual", headers = {} } = {}) {
   const res = await fetch(`${BASE}${path}`, {
     method,
     redirect,
     headers: {
       "Accept": "application/json",
       "Content-Type": "application/json",
+      ...headers,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -125,11 +126,13 @@ let userId;
 test("register + read the payment catalog", async () => {
   const reg = await api("/auth/register", {
     method: "POST",
-    body: { name: "Sara Mohammadi", email: "sara.pay@example.com", password: "password123" },
+    headers: { "Accept-Language": "fa-IR,fa;q=0.9" },
+    body: { name: "سارا محمدی", email: "sara.pay@example.com", password: "password123" },
   });
   assert.equal(reg.status, 201, reg.text);
   token = reg.json.token;
   userId = reg.json.user.id;
+  assert.equal(reg.json.user.locale, "fa", "a Persian browser starts in Persian");
 
   const packages = await api("/payments/packages");
   assert.equal(packages.status, 200);

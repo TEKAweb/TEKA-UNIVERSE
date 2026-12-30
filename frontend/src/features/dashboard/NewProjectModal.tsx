@@ -233,7 +233,7 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
                   >
                     <span className="size-4" style={{ background: tpl.preview.palette.accent, borderRadius: Math.min(tpl.preview.radius, 6) }} />
                   </span>
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1" dir={tpl.language === "fa" ? "rtl" : undefined}>
                     <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                       <span className="truncate">{tpl.name}</span>
                       {tpl.badge ? (

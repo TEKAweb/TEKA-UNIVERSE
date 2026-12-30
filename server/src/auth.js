@@ -65,7 +65,13 @@ export function authRoutes() {
     if (exists) {
       return res.status(422).json({ message: "This email is already registered.", errors: { email: ["already taken"] }, code: "email_taken" });
     }
-    const id = await createAccount({ name, email, passwordHash: bcrypt.hashSync(password, 10) });
+    /* Persian browsers get a Persian workspace from the very first session —
+       the language is inferred from Accept-Language and can be changed later. */
+    const acceptsFa = String(req.headers["accept-language"] ?? "").toLowerCase().startsWith("fa");
+    const id = await createAccount({
+      name, email, passwordHash: bcrypt.hashSync(password, 10),
+      locale: body.locale === "fa" || acceptsFa ? "fa" : "en",
+    });
     await maybePromoteAdmin({ id, email, is_admin: 0 });
     audit(req, "register", { userId: id, email });
     const token = newToken();
