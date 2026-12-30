@@ -32,11 +32,58 @@ export interface Plan {
   code: "free" | "pro" | "business";
   name: string;
   description: string | null;
-  price_monthly: number | null; // null = pricing pending payment integration
+  price_monthly: number | null; // legacy USD column, kept for backwards compatibility
   pricing_status: "pending_integration" | "active";
   credits_monthly: number;
   max_projects: number;
   features: Record<string, boolean>;
+  /* v4 — Iran-first pricing: the checkout charges Tomans, never this USD column */
+  price_tomans: number;
+  price_tomans_label: string;
+}
+
+/* ── Iranian payments (ZarinPal) ───────────────────────────────────────── */
+
+export type PaymentStatus = "pending" | "paid" | "failed" | "canceled";
+
+export interface CreditPackage {
+  id: string;
+  credits: number;
+  amountTomans: number;
+  popular: boolean;
+  badge: string | null;
+}
+
+export interface PaymentGateway {
+  gateway: "zarinpal";
+  configured: boolean;
+  sandbox: boolean;
+  currency: "IRT";
+  currency_label: string;
+}
+
+export interface Payment {
+  id: string;
+  amount_tomans: number;
+  credits: number;
+  plan_code: string | null;
+  gateway: "zarinpal";
+  status: PaymentStatus;
+  authority: string | null;
+  ref_id: string | null;
+  description: string | null;
+  created_at: string;
+  verified_at: string | null;
+  gateway_code: number | null;
+}
+
+export interface PaymentCreated {
+  paymentId: string;
+  amountTomans: number;
+  credits: number;
+  planCode: string | null;
+  gateway: "zarinpal";
+  paymentUrl: string;
 }
 
 export interface Subscription {

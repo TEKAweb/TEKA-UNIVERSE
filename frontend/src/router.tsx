@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import LandingPage from "@/features/landing/LandingPage";
 import AuthPage from "@/features/auth/AuthPage";
 import GithubCompletePage from "@/features/auth/GithubCompletePage";
+import { PaymentFailedPage, PaymentSuccessPage } from "@/features/payments/PaymentResultPage";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 /* Route-level code splitting — the landing/auth surfaces stay tiny and the
@@ -59,6 +60,9 @@ export function AppRoutes() {
       <Route path="/" element={<LandingPage />} />
       <Route path="/auth" element={<AuthPage />} />
       <Route path="/auth/github/complete" element={<GithubCompletePage />} />
+      {/* ZarinPal redirects here — public, because the gateway cannot send our session */}
+      <Route path="/payment/success" element={<PaymentSuccessPage />} />
+      <Route path="/payment/failed" element={<PaymentFailedPage />} />
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route path="/app" element={lazyRoute(<DashboardPage />, "dashboard")} />
         <Route path="/generate" element={lazyRoute(<GeneratePage />, "generate")} />
