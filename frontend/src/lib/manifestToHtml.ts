@@ -103,7 +103,58 @@ img{max-width:100%;display:block}
 [data-teka-id]{position:relative}
 .tk-block-label{position:absolute;top:6px;inset-inline-start:6px;font:600 10px/1.6 ui-monospace,monospace;background:var(--accent);color:#fff;padding:2px 8px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .15s;z-index:9}
 html[dir="rtl"] .tk-block-label{inset-inline-start:auto;inset-inline-end:6px}
+/* ── Iran-native: floating actions ───────────────────────────── */
+.tk-fab{position:fixed;bottom:22px;z-index:60;display:inline-flex;align-items:center;gap:10px;padding:12px 18px;border-radius:999px;color:#fff;font-weight:600;font-size:14px;box-shadow:0 12px 32px -8px rgba(0,0,0,.45);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;text-decoration:none}
+.tk-fab:hover{transform:translateY(-2px) scale(1.03);box-shadow:0 18px 40px -10px rgba(0,0,0,.5)}
+.tk-fab svg{width:20px;height:20px;flex:none}
+.tk-fab-end{inset-inline-end:22px}
+.tk-fab-start{inset-inline-start:22px}
+@media(max-width:640px){.tk-fab{bottom:16px;padding:11px 15px;font-size:13px}.tk-fab-end{inset-inline-end:16px}.tk-fab-start{inset-inline-start:16px}}
+/* ── Iran-native: smart contact form ─────────────────────────── */
+.tk-form{display:grid;gap:12px}
+.tk-field{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius) * .7);padding:12px 14px;color:var(--text);font:inherit;transition:border-color .2s,box-shadow .2s}
+.tk-field:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.tk-field::placeholder{color:var(--muted)}
+.tk-note{font-size:12.5px;color:var(--muted);line-height:1.7}
+/* ── Iran-native: Enamad badge ───────────────────────────────── */
+.tk-enamad{display:inline-flex;align-items:center;gap:10px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.tk-enamad img{width:88px;height:auto}
+@media(prefers-reduced-motion:reduce){.tk-fab,.tk-fab:hover{transition:none;transform:none}}
 `;
+}
+
+/**
+ * Contact-form behaviour for generated sites. WhatsApp composes a wa.me deep
+ * link on the client (no server, no secret); Telegram posts to the TEKA contact
+ * endpoint, which holds the bot token encrypted server-side.
+ */
+function contactFormScript(): string {
+  return `<script>
+(function(){
+  function wire(form){
+    if(form.dataset.tkWired==='1')return;form.dataset.tkWired='1';
+    form.addEventListener('submit',function(e){
+      e.preventDefault();
+      var val=function(n){var el=form.querySelector('[data-f="'+n+'"]');return el?el.value.trim():'';};
+      var name=val('name'),phone=val('phone'),message=val('message');
+      var note=form.querySelector('[data-form-note]');
+      var text='سلام، '+name+' هستم.\n'+message+'\nشماره تماس: '+phone;
+      var channel=form.getAttribute('data-channel')||'none';
+      if(channel==='whatsapp'){
+        var num=form.getAttribute('data-phone')||'';
+        window.open('https://wa.me/'+num+'?text='+encodeURIComponent(text),'_blank','noopener');
+        if(note)note.hidden=false;
+      }else if(channel==='telegram'){
+        var id=form.getAttribute('data-channel-id')||'';
+        fetch('/api/v1/contact/'+encodeURIComponent(id)+'/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,phone:phone,message:message})})
+          .then(function(r){if(!r.ok)throw new Error('send failed');if(note)note.hidden=false;form.reset();})
+          .catch(function(){if(note){note.hidden=false;note.textContent='ارسال نشد — لطفاً مستقیم تماس بگیرید.';}});
+      }else if(note){note.hidden=false;}
+    });
+  }
+  document.querySelectorAll('form[data-channel]').forEach(wire);
+})();
+</script>`;
 }
 
 function interactiveCss(): string {
@@ -326,11 +377,120 @@ function renderFooter(b: Block, theme: Theme, opts?: RenderOptions): string {
 </div></footer>`;
 }
 
+
+/* ─────────────────────────── Iran-native blocks ─────────────────────────── */
+
+const WHATSAPP_ICON = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.5 14.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.4-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.22 3.08.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.7.63.71.23 1.36.2 1.87.12.57-.08 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35M12.05 21.5h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.86 9.86 0 0 1-1.51-5.26c0-5.45 4.44-9.88 9.9-9.88 2.64 0 5.12 1.03 6.99 2.9a9.82 9.82 0 0 1 2.89 6.99c0 5.45-4.44 9.88-9.89 9.88m8.42-18.3A11.82 11.82 0 0 0 12.05 0C5.5 0 .16 5.33.15 11.89c0 2.1.55 4.14 1.59 5.95L.05 24l6.3-1.65a11.88 11.88 0 0 0 5.68 1.45h.01c6.55 0 11.89-5.33 11.9-11.89 0-3.18-1.24-6.16-3.48-8.41"/></svg>`;
+const TELEGRAM_ICON = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.94 3.15 1.53 11.02c-1.14.46-1.13 1.1-.21 1.38l5.24 1.64 2.03 6.22c.25.68.13.95.84.95.55 0 .79-.25 1.1-.55l2.64-2.57 5.49 4.06c1.01.56 1.74.27 1.99-.94l3.61-17.02c.37-1.48-.57-2.15-1.53-1.72"/></svg>`;
+
+/** Normalizes an Iranian phone number into the international form wa.me needs. */
+function waNumber(raw: unknown): string {
+  const digits = String(raw ?? "").replace(/[^0-9]/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0098")) return digits.slice(2);
+  if (digits.startsWith("98")) return digits;
+  if (digits.startsWith("0")) return `98${digits.slice(1)}`;
+  if (digits.startsWith("9")) return `98${digits}`;
+  return digits;
+}
+
+function waLink(phone: unknown, message: unknown): string {
+  const number = waNumber(phone);
+  const text = encodeURIComponent(String(message ?? "").slice(0, 500));
+  return number ? `https://wa.me/${number}?text=${text}` : `https://wa.me/?text=${text}`;
+}
+
+function tgLink(username: unknown, phone: unknown, message: unknown): string {
+  const user = String(username ?? "").replace(/^@/, "").trim();
+  const text = encodeURIComponent(String(message ?? "").slice(0, 500));
+  if (user) return `https://t.me/${encodeURIComponent(user)}?text=${text}`;
+  const number = waNumber(phone);
+  if (number) return `https://t.me/+${number}`;
+  return "https://t.me/";
+}
+
+function renderFloating(b: Block, kind: "whatsapp" | "telegram"): string {
+  const endSide = b.props.position !== "bottom-left"; // default: bottom-right (inset-inline-end)
+  const color = String(b.props.color ?? (kind === "whatsapp" ? "#25D366" : "#0088CC"));
+  const href = kind === "whatsapp"
+    ? waLink(b.props.phone, b.props.message)
+    : tgLink(b.props.username, b.props.phone, b.props.message);
+  const label = String(b.props.cta ?? (kind === "whatsapp" ? "Chat on WhatsApp" : "Message on Telegram"));
+  const icon = kind === "whatsapp" ? WHATSAPP_ICON : TELEGRAM_ICON;
+  return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="tk-fab ${endSide ? "tk-fab-end" : "tk-fab-start"}" style="background:${esc(color)}" aria-label="${esc(label)}">${icon}<span data-teka-text="cta">${esc(label)}</span></a>`;
+}
+
+function renderWhatsapp(b: Block): string {
+  return renderFloating(b, "whatsapp");
+}
+
+function renderTelegram(b: Block): string {
+  return renderFloating(b, "telegram");
+}
+
+/**
+ * Smart contact form. Delivery channels:
+ *  - whatsapp → a prefilled wa.me deep link (no server, no secret);
+ *  - telegram → POST /api/v1/contact/:channelId/submit (the bot token lives
+ *    encrypted on the server and never reaches the page);
+ *  - none → the form still validates and shows the site's phone number.
+ */
+function renderContactForm(b: Block): string {
+  const channel = b.props.channel === "telegram" ? "telegram" : b.props.channel === "none" ? "none" : "whatsapp";
+  const phone = String(b.props.phone ?? "");
+  const channelId = String(b.props.channelId ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  const submitLabel = String(b.props.submitLabel ?? "Send message");
+  const success = String(b.props.successMessage ?? "Your message was sent.");
+  const action = channel === "whatsapp"
+    ? `data-channel="whatsapp" data-phone="${esc(waNumber(phone))}"`
+    : channel === "telegram"
+      ? `data-channel="telegram" data-channel-id="${esc(channelId)}"`
+      : `data-channel="none"`;
+
+  return `<section class="tk-section"><div class="wrap tk-grid tk-g2" style="align-items:center">
+  <div>
+    <h2 class="tk-h2 tk-display" data-teka-text="headline">${esc(b.props.headline)}</h2>
+    ${b.props.subline ? `<p class="tk-sub tk-muted" data-teka-text="subline" style="margin-top:12px">${esc(b.props.subline)}</p>` : ""}
+    ${channel === "none" && phone ? `<p class="tk-note">برای تماس مستقیم: <span dir="ltr">${esc(phone)}</span></p>` : ""}
+  </div>
+  <form class="tk-card tk-form" ${action} onsubmit="return false">
+    <input class="tk-field" name="name" data-f="name" placeholder="${esc(b.props.namePlaceholder ?? "Full name")}" required />
+    <input class="tk-field" name="phone" data-f="phone" inputmode="tel" placeholder="${esc(b.props.phonePlaceholder ?? "Phone number")}" required />
+    <textarea class="tk-field" name="message" data-f="message" rows="4" placeholder="${esc(b.props.messagePlaceholder ?? "Your message…")}" required></textarea>
+    <button class="tk-btn tk-primary" type="submit" data-teka-text="submitLabel" style="justify-content:center">${esc(submitLabel)}</button>
+    <p class="tk-note" data-form-note hidden>${esc(success)}</p>
+  </form>
+</div></section>`;
+}
+
+/**
+ * Enamad trust badge. The official snippet is a <script>, which must NEVER run
+ * inside the editor iframe (same-origin as the app session). We therefore accept
+ * the snippet, extract only its image/link URLs, and render a plain anchor.
+ */
+function renderEnamad(b: Block): string {
+  const script = String(b.props.script ?? "");
+  const imgFromScript = script.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1] ?? "";
+  const image = String(b.props.imageUrl ?? "") || imgFromScript;
+  const code = String(b.props.code ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  const href = image
+    ? (script.match(/<a[^>]+href=["']([^"']+)["']/i)?.[1] ?? "https://trustseal.enamad.ir/")
+    : "https://trustseal.enamad.ir/";
+  const alt = String(b.props.headline ?? "نماد اعتماد الکترونیکی");
+
+  return `<div class="wrap" style="display:flex;justify-content:center;padding:12px 0">
+  <a class="tk-enamad" href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(alt)}"${code ? ` data-enamad="${esc(code)}"` : ""}>
+    ${image ? `<img src="${esc(image)}" alt="${esc(alt)}" loading="lazy" />` : `<span class="tk-note">${esc(alt)}</span>`}
+  </a>
+</div>`;
+}
+
 const RENDERERS: Record<Block["type"], (b: Block, t: Theme, o?: RenderOptions) => string> = {
   nav: renderNav, hero: renderHero, logos: renderLogos, features: renderFeatures, stats: renderStats,
   testimonials: renderTestimonials, cta: renderCta, about: renderAbout, gallery: renderGallery,
   pricing: renderPricing, faq: renderFaq, team: renderTeam, bloglist: renderBlog, contact: renderContact,
   video: renderVideo, footer: renderFooter,
+  whatsapp: renderWhatsapp, telegram: renderTelegram, contactForm: renderContactForm, enamad: renderEnamad,
 };
 
 /* ─────────────────────────── page + document assembly ─────────────────────────── */
@@ -389,6 +549,7 @@ ${css.join("\n")}
 <body>
 ${body}
 ${isInteractive ? bridgeScript() : ""}
+${page.blocks.some((b) => b.type === "contactForm") ? contactFormScript() : ""}
 </body>
 </html>`;
 }

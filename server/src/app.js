@@ -26,6 +26,7 @@ import { cloudRoutes, publicCloudRoutes } from "./cloud.js";
 import { aiRoutes } from "./ai-routes.js";
 import { marketplaceRoutes } from "./marketplace.js";
 import { paymentRoutes } from "./payments.js";
+import { contactRoutes } from "./contact.js";
 import { starGateRoutes } from "./stargate.js";
 import { githubOAuthRoutes } from "./github-oauth.js";
 import { adminRoutes } from "./admin.js";
@@ -156,6 +157,7 @@ api.use("/notifications", notificationRoutes());
 api.use("/ai", aiRoutes());
 api.use("/marketplace", marketplaceRoutes());
 api.use("/payments", paymentRoutes()); // ZarinPal — create, verify (gateway callback), status
+api.use("/contact", contactRoutes()); // generated sites → Telegram (bot token encrypted at rest)
 api.use("/admin", adminRoutes());
 
 /* liveness — answers once the process is up, no database round-trip */

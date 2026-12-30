@@ -9,10 +9,28 @@ import { uid } from "./id";
 export type BlockType =
   | "nav" | "hero" | "logos" | "features" | "stats" | "testimonials" | "cta"
   | "about" | "gallery" | "pricing" | "faq" | "team" | "bloglist" | "contact"
-  | "video" | "footer";
+  | "video" | "footer"
+  /* v4 · Iran-native blocks */
+  | "whatsapp" | "telegram" | "contactForm" | "enamad";
 
 export interface BlockProps {
   headline?: string;
+  /* v4 · Iran-native block fields */
+  phone?: string;
+  username?: string;
+  message?: string;
+  position?: "bottom-right" | "bottom-left";
+  color?: string;
+  channel?: "none" | "telegram" | "whatsapp";
+  channelId?: string;
+  imageUrl?: string;
+  code?: string;
+  script?: string;
+  submitLabel?: string;
+  successMessage?: string;
+  namePlaceholder?: string;
+  phonePlaceholder?: string;
+  messagePlaceholder?: string;
   subline?: string;
   cta?: string;
   ctaSecondary?: string;
@@ -96,7 +114,8 @@ export const BLOCK_LIBRARY: {
   type: BlockType;
   label: string;
   labelFa: string;
-  defaultProps: () => BlockProps;
+  /** `lang` lets a block ship Persian copy into a Persian project. */
+  defaultProps: (lang?: "en" | "fa") => BlockProps;
 }[] = [
   { type: "nav", label: "Navigation", labelFa: "ناوبری", defaultProps: () => ({ headline: "Brand", links: [{ label: "Features", href: "#" }, { label: "Pricing", href: "#" }, { label: "Contact", href: "#" }], cta: "Get started" }) },
   { type: "hero", label: "Hero", labelFa: "هیرو", defaultProps: () => ({ eyebrow: "New", headline: "A headline worth remembering", subline: "One sentence that makes the promise concrete.", cta: "Start now", ctaSecondary: "Learn more" }) },
@@ -114,15 +133,71 @@ export const BLOCK_LIBRARY: {
   { type: "contact", label: "Contact", labelFa: "تماس", defaultProps: () => ({ headline: "Say hello", subline: "We answer within a day.", cta: "Send" }) },
   { type: "video", label: "Video", labelFa: "ویدیو", defaultProps: () => ({ headline: "See it in motion", subline: "A 90-second tour.", badge: "▶ Play" }) },
   { type: "footer", label: "Footer", labelFa: "پاورقی", defaultProps: () => ({ headline: "Brand", links: [{ label: "Privacy", href: "#" }, { label: "Terms", href: "#" }], subline: "© 2026 Brand. All rights reserved." }) },
+  /* ── v4 · Iran-native blocks ─────────────────────────────────────────── */
+  {
+    type: "whatsapp",
+    label: "Floating WhatsApp",
+    labelFa: "واتساپ شناور",
+    defaultProps: (lang = "en") => ({
+      phone: "989120000000",
+      message: lang === "fa" ? "سلام، از طریق سایت با شما تماس می‌گیرم." : "Hello, I found you through your website.",
+      position: "bottom-right",
+      color: "#25D366",
+      cta: lang === "fa" ? "چت در واتساپ" : "Chat on WhatsApp",
+    }),
+  },
+  {
+    type: "telegram",
+    label: "Floating Telegram",
+    labelFa: "تلگرام شناور",
+    defaultProps: (lang = "en") => ({
+      username: "teka",
+      message: lang === "fa" ? "سلام، راهنمایی می‌خواهم." : "Hi, I have a question.",
+      position: "bottom-left",
+      color: "#0088CC",
+      cta: lang === "fa" ? "پیام در تلگرام" : "Message on Telegram",
+    }),
+  },
+  {
+    type: "contactForm",
+    label: "Smart Contact Form",
+    labelFa: "فرم هوشمند تماس",
+    defaultProps: (lang = "en") => ({
+      headline: lang === "fa" ? "پیام بگذارید" : "Leave a message",
+      subline: lang === "fa" ? "در کمتر از یک روز پاسخ می‌دهیم." : "We answer within a day.",
+      channel: "whatsapp",
+      phone: "989120000000",
+      submitLabel: lang === "fa" ? "ارسال پیام" : "Send message",
+      successMessage: lang === "fa" ? "پیام شما ارسال شد. به‌زودی با شما تماس می‌گیریم." : "Your message was sent. We will be in touch shortly.",
+      namePlaceholder: lang === "fa" ? "نام و نام خانوادگی" : "Full name",
+      phonePlaceholder: lang === "fa" ? "شماره تماس" : "Phone number",
+      messagePlaceholder: lang === "fa" ? "پیام شما…" : "Your message…",
+    }),
+  },
+  {
+    type: "enamad",
+    label: "Enamad Badge",
+    labelFa: "نماد اعتماد الکترونیکی",
+    defaultProps: () => ({
+      headline: "نماد اعتماد الکترونیکی",
+      code: "",
+      imageUrl: "",
+      script: "",
+      subline: "پیشنهاد می‌شود این نشان در پاورقی و کنار اطلاعات تماس قرار بگیرد.",
+    }),
+  },
 ];
 
 export function blockMeta(type: BlockType) {
   return BLOCK_LIBRARY.find((b) => b.type === type);
 }
 
-export function createBlock(type: BlockType): Block {
+export function createBlock(type: BlockType, lang: "en" | "fa" = "en"): Block {
   const meta = blockMeta(type);
-  return { id: uid("bl"), type, props: meta ? meta.defaultProps() : {}, styles: { paddingY: type === "hero" ? 96 : 72 } };
+  const props = meta ? meta.defaultProps(lang) : {};
+  /* floating actions and the trust badge have no vertical rhythm of their own */
+  const rhythmless = type === "whatsapp" || type === "telegram" || type === "enamad";
+  return { id: uid("bl"), type, props, styles: rhythmless ? { paddingY: 0 } : { paddingY: type === "hero" ? 96 : 72 } };
 }
 
 export const DEFAULT_THEME: Theme = {
