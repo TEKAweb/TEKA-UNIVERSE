@@ -9,7 +9,7 @@ import type {
   Paginated, Plan, ProjectCard, ProjectFull, ProjectVersion, StatsPayload, User, Wallet, ApiErrorShape,
   AiEditResult, AgentRun, CriticApplyResult, CriticReport, PublishRecord, PublishResult,
   MarketplaceTemplate, StarGate, StarVerifyResult,
-  CreditPackage, Payment, PaymentCreated, PaymentGateway,
+  CreditPackage, Payment, PaymentCreated, PaymentGateway, ContactChannel,
   AdminGrantResult, AdminLoginRow, AdminOverview, AdminPurchasesPage, AdminStats, AdminUserDetail, AdminUsersPage,
   ExternalDbStatus, ExternalDbSyncResult, ExternalDbTestResult,
 } from "./types";
@@ -141,6 +141,18 @@ export const api = {
   async payments(): Promise<Payment[]> {
     const r = await request<{ data: Payment[] }>("/payments");
     return r.data;
+  },
+
+  /* ── contact channels (Telegram bot token stored encrypted server-side) ── */
+  async contactChannels(): Promise<ContactChannel[]> {
+    const r = await request<{ data: ContactChannel[] }>("/contact");
+    return r.data;
+  },
+  async createContactChannel(input: { kind: "telegram"; chatId: string; botToken: string; label?: string; projectId?: string | null }): Promise<ContactChannel> {
+    return request<ContactChannel>("/contact", { method: "POST", body: JSON.stringify(input) }, 15000);
+  },
+  async deleteContactChannel(id: string): Promise<void> {
+    await request(`/contact/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   /* GitHub Star Gate — free plan unlocks once the repository star is verified */

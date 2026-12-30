@@ -42,6 +42,18 @@ export interface Plan {
   price_tomans_label: string;
 }
 
+/* ── contact channels for generated sites ──────────────────────────────── */
+export interface ContactChannel {
+  id: string;
+  kind: "telegram";
+  label: string | null;
+  chat_id: string | null;
+  project_id: string | null;
+  created_at: string;
+  /* the bot token is never serialized — this only says it exists */
+  configured: boolean;
+}
+
 /* ── Iranian payments (ZarinPal) ───────────────────────────────────────── */
 
 export type PaymentStatus = "pending" | "paid" | "failed" | "canceled";

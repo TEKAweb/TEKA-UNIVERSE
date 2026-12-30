@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, Copy, Plus, Trash2, X } from "lucide-react";
-import { blockMeta, type BlockItem } from "@/lib/manifest";
+import { ChevronDown, ChevronUp, Copy, KeyRound, Plus, Trash2, X } from "lucide-react";
+import { api, ApiError } from "@/lib/api";
+import { blockMeta, type Block, type BlockItem } from "@/lib/manifest";
 import { MOTION_PRESETS, presetByKey } from "@/lib/manifestToHtml";
 import { selectedBlock, useEditor } from "@/stores/editor";
 import { toast } from "@/stores/toast";
@@ -88,6 +89,219 @@ function useDebouncedCommit(delay = 160) {
   }, [delay]);
   useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
   return run;
+}
+
+/* ── Iran-native block fields (inspector) ─────────────────────────────── */
+
+type FieldType = "text" | "tel" | "textarea" | "select" | "color";
+
+interface FieldDef {
+  key: string;
+  label: string;
+  type?: FieldType;
+  dir?: "ltr" | "rtl";
+  hint?: string;
+  options?: { value: string; label: string }[];
+}
+
+const BLOCK_FIELDS: Partial<Record<string, FieldDef[]>> = {
+  whatsapp: [
+    { key: "phone", label: "شماره واتساپ", type: "tel", dir: "ltr", hint: "مثل ۰۹۱۲۱۲۳۴۵۶۷" },
+    { key: "message", label: "متن پیش‌فرض پیام", type: "textarea" },
+    { key: "position", label: "موقعیت دکمه", type: "select", options: [{ value: "bottom-right", label: "پایین راست" }, { value: "bottom-left", label: "پایین چپ" }] },
+    { key: "color", label: "رنگ دکمه", type: "color" },
+    { key: "cta", label: "متن دکمه" },
+  ],
+  telegram: [
+    { key: "username", label: "نام کاربری کانال", dir: "ltr", hint: "بدون @" },
+    { key: "phone", label: "یا شماره تماس", type: "tel", dir: "ltr" },
+    { key: "message", label: "متن پیش‌فرض پیام", type: "textarea" },
+    { key: "position", label: "موقعیت دکمه", type: "select", options: [{ value: "bottom-right", label: "پایین راست" }, { value: "bottom-left", label: "پایین چپ" }] },
+    { key: "color", label: "رنگ دکمه", type: "color" },
+    { key: "cta", label: "متن دکمه" },
+  ],
+  contactForm: [
+    { key: "headline", label: "تیتر" },
+    { key: "subline", label: "زیرتیتر" },
+    { key: "channel", label: "روش دریافت پیام", type: "select", options: [{ value: "whatsapp", label: "ارسال به واتساپ" }, { value: "telegram", label: "ارسال به تلگرام" }, { value: "none", label: "فقط نمایش شماره تماس" }] },
+    { key: "phone", label: "شماره تماس", type: "tel", dir: "ltr" },
+    { key: "submitLabel", label: "متن دکمه ارسال" },
+    { key: "successMessage", label: "پیام پس از ارسال", type: "textarea" },
+    { key: "namePlaceholder", label: "جایگزین فیلد نام" },
+    { key: "phonePlaceholder", label: "جایگزین فیلد شماره" },
+    { key: "messagePlaceholder", label: "جایگزین فیلد پیام" },
+  ],
+  enamad: [
+    { key: "headline", label: "عنوان نشان" },
+    { key: "imageUrl", label: "تصویر نشان", hint: "لینک تصویر اینماد" },
+    { key: "code", label: "کد اینماد", dir: "ltr" },
+    { key: "script", label: "اسکریپت اینماد", type: "textarea", hint: "فقط لینک و تصویر آن استفاده می‌شود؛ اسکریپت در ویرایشگر اجرا نمی‌شود." },
+    { key: "subline", label: "توضیح", type: "textarea" },
+  ],
+};
+
+/** Store-backed field: drafts locally, commits on blur/Enter. */
+function BlockField({ def, value, onCommit }: { def: FieldDef; value: string; onCommit: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => { if (!focused) setDraft(value); }, [value, focused]);
+
+  const commit = (v: string) => { if (v !== value) onCommit(v); };
+
+  if (def.type === "select" && def.options) {
+    return (
+      <div>
+        <Label>{def.label}</Label>
+        <select
+          value={value}
+          onChange={(e) => commit(e.target.value)}
+          className="flex h-8 w-full cursor-pointer appearance-none rounded-lg border border-line bg-bg-2 px-2.5 text-xs text-ink focus:border-violet/60 focus:outline-none"
+          aria-label={def.label}
+        >
+          {def.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </div>
+    );
+  }
+
+  if (def.type === "color") {
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <Label>{def.label}</Label>
+        <input
+          type="color"
+          value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#25D366"}
+          onChange={(e) => commit(e.target.value)}
+          className="h-7 w-12 cursor-pointer rounded border border-line bg-transparent"
+          aria-label={def.label}
+        />
+      </div>
+    );
+  }
+
+  const shared = {
+    value: draft,
+    placeholder: def.hint,
+    "aria-label": def.label,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value),
+    onFocus: () => setFocused(true),
+    onBlur: () => { setFocused(false); commit(draft); },
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => { if (e.key === "Enter" && def.type !== "textarea") e.currentTarget.blur(); },
+  };
+
+  if (def.type === "textarea") {
+    return (
+      <div>
+        <Label>{def.label}</Label>
+        <textarea
+          {...shared}
+          rows={3}
+          dir={def.dir}
+          className="w-full resize-y rounded-lg border border-line bg-bg-2 px-2.5 py-2 text-xs leading-relaxed text-ink focus:border-violet/60 focus:outline-none"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <Label>{def.label}</Label>
+      <Input {...shared} dir={def.dir} className="h-8 text-xs" type={def.type === "tel" ? "tel" : "text"} />
+    </div>
+  );
+}
+
+/** Creates a Telegram channel without the token ever touching the manifest. */
+function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog }) {
+  const [botToken, setBotToken] = useState("");
+  const [chatId, setChatId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [channelId, setChannelId] = useState(String(block.props.channelId ?? ""));
+  const projectId = useEditor((s) => s.projectId);
+
+  const save = async () => {
+    if (!botToken.trim() || !chatId.trim()) {
+      setError("توکن ربات و شناسه چت هر دو لازم است.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const channel = await api.createContactChannel({
+        kind: "telegram",
+        chatId: chatId.trim(),
+        botToken: botToken.trim(),
+        label: block.props.headline ? String(block.props.headline) : "فرم تماس",
+        projectId,
+      });
+      useEditor.getState().updateProps(block.id, { channelId: channel.id });
+      setChannelId(channel.id);
+      setBotToken("");
+      toast("success", "کانال تلگرام وصل شد", "توکن روی سرور رمزنگاری شد و در سایت نمایش داده نمی‌شود.");
+      onLog("telegram channel connected (token encrypted server-side)", "success");
+    } catch (e) {
+      const message = e instanceof ApiError ? e.message : "اتصال به تلگرام ممکن نشد.";
+      setError(message);
+      onLog(`telegram channel failed — ${message}`, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-line bg-surface-2/40 p-3 space-y-2">
+      <p className="flex items-center gap-1.5 text-2xs font-semibold text-ink">
+        <KeyRound className="size-3.5 text-violet-soft" /> کانال تلگرام
+      </p>
+      {channelId ? (
+        <p className="text-2xs leading-relaxed text-success">
+          این فرم به یک کانال تلگرام وصل است. توکن روی سرور رمزنگاری شده و هرگز در کد سایت قرار نمی‌گیرد.
+        </p>
+      ) : (
+        <p className="text-2xs leading-relaxed text-ink-muted">
+          توکن ربات را از BotFather بگیرید و اینجا بچسبانید. پیام‌های فرم به همین چت ارسال می‌شود.
+        </p>
+      )}
+      <Input
+        value={botToken}
+        onChange={(e) => setBotToken(e.target.value)}
+        placeholder="123456789:AAH…"
+        dir="ltr"
+        className="h-8 text-xs"
+        aria-label="Bot token"
+        autoComplete="off"
+      />
+      <Input
+        value={chatId}
+        onChange={(e) => setChatId(e.target.value)}
+        placeholder="@channel یا -100123456789"
+        dir="ltr"
+        className="h-8 text-xs"
+        aria-label="Chat id"
+      />
+      {error ? <p className="text-2xs text-danger">{error}</p> : null}
+      <div className="flex gap-2">
+        <Button size="sm" className="flex-1" loading={busy} onClick={() => void save()}>
+          ذخیره امن
+        </Button>
+        {channelId ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={async () => {
+              await api.deleteContactChannel(channelId).catch(() => undefined);
+              useEditor.getState().updateProps(block.id, { channelId: "" });
+              setChannelId("");
+              onLog("telegram channel disconnected", "warn");
+            }}
+          >
+            قطع اتصال
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 const TEXT_FIELDS: { field: string; label: string }[] = [
@@ -209,6 +423,25 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
 
       {/* content */}
       <Section title="Content">
+        {BLOCK_FIELDS[block.type] ? (
+          <>
+            {BLOCK_FIELDS[block.type]!.map((def) => (
+              <BlockField
+                key={def.key}
+                def={def}
+                value={String(block.props[def.key] ?? "")}
+                onCommit={(v) => {
+                  store.updateProps(block.id, { [def.key]: v });
+                  onLog(`${block.type}: ${def.key} updated`);
+                }}
+              />
+            ))}
+            {block.type === "contactForm" && block.props.channel === "telegram" ? (
+              <TelegramChannelSection block={block} onLog={onLog} />
+            ) : null}
+          </>
+        ) : (
+          <>
         {TEXT_FIELDS.filter((f) => typeof block.props[f.field] === "string").map((f) => (
           <TextField
             key={f.field}
@@ -220,6 +453,8 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
         {TEXT_FIELDS.every((f) => typeof block.props[f.field] !== "string") ? (
           <p className="text-2xs text-ink-muted">This block has no plain-text props — its content lives in items or links.</p>
         ) : null}
+          </>
+        )}
 
         {Array.isArray(block.props.items) ? (
           <div className="space-y-2 pt-1">

@@ -3,6 +3,26 @@
 @tailwind utilities;
 
 /* ─────────────────────────────────────────────────────────────
+   Persian typefaces (free, self-hosted via jsDelivr, font-display:swap).
+   Used by the app's font picker previews and available to the whole UI.
+   Vazirmatn also ships from Google Fonts (index.html) for the app chrome.
+   ───────────────────────────────────────────────────────────── */
+@font-face {
+  font-family: "Estedad";
+  src: url("https://cdn.jsdelivr.net/gh/aminabedi68/Estedad@8.5/fonts/Estedad%5Bwght%5D.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Shabnam";
+  src: url("https://cdn.jsdelivr.net/gh/rastikerdar/shabnam-font@v5.0.1/dist/Shabnam.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ─────────────────────────────────────────────────────────────
    TEKA UNIVERSE — design tokens (theme aware, CSS variables)
    Dark is the default identity. Light theme provided for both.
    ───────────────────────────────────────────────────────────── */

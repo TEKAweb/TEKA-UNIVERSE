@@ -99,7 +99,9 @@ function detectTone(prompt: string, fa: boolean): Intent["tone"] {
 
 function buildTheme(direction: StyleDirection, language: "en" | "fa", paletteOverride?: string): Theme {
   const paletteKey = paletteOverride ?? STYLE_TO_PALETTE[direction][0]!;
-  const fontKey = language === "fa" ? "persian" : STYLE_TO_FONTS[direction][0]!;
+  /* Persian sites default to a strong Persian display face (Estedad) with
+     Vazirmatn for body copy — readable, premium and genuinely Iranian. */
+  const fontKey = language === "fa" ? "estedad" : STYLE_TO_FONTS[direction][0]!;
   const fonts = FONT_PAIRS[fontKey] ?? FONT_PAIRS["space-modern"]!;
   const palette = PALETTES[paletteKey] ?? PALETTES.obsidian!;
   return {

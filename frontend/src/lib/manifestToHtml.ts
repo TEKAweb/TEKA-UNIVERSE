@@ -62,10 +62,36 @@ function presetCss(preset: MotionPreset, params?: AnimParams): { keyframes: stri
 
 /* ─────────────────────────── theme css ─────────────────────────── */
 
+/* Persian families are self-hosted (jsDelivr) with font-display:swap — they are
+   not on Google Fonts, so a Google link would silently 404 and fall back. */
+const PERSIAN_FONT_PRELOAD: Record<string, string> = {
+  Estedad: "https://cdn.jsdelivr.net/gh/aminabedi68/Estedad@8.5/fonts/Estedad%5Bwght%5D.woff2",
+};
+
+const PERSIAN_FONT_FACES: Record<string, string> = {
+  Estedad: `@font-face{font-family:'Estedad';src:url('https://cdn.jsdelivr.net/gh/aminabedi68/Estedad@8.5/fonts/Estedad%5Bwght%5D.woff2') format('woff2');font-weight:100 900;font-display:swap;font-style:normal}`,
+  Shabnam: `@font-face{font-family:'Shabnam';src:url('https://cdn.jsdelivr.net/gh/rastikerdar/shabnam-font@v5.0.1/dist/Shabnam.woff2') format('woff2');font-weight:400;font-display:swap;font-style:normal}`,
+  Vazirmatn: `@font-face{font-family:'Vazirmatn';src:url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn-Regular.woff2') format('woff2');font-weight:400;font-display:swap;font-style:normal}
+@font-face{font-family:'Vazirmatn';src:url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn-Bold.woff2') format('woff2');font-weight:700;font-display:swap;font-style:normal}`,
+};
+
 function fontLink(theme: Theme): string {
-  const families = new Set<string>([theme.fonts.display, theme.fonts.body]);
-  const q = [...families].map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700;900`).join("&");
-  return `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?${q}&display=swap">`;
+  const families = [theme.fonts.display, theme.fonts.body];
+  const google = families.filter((f) => !PERSIAN_FONT_FACES[f]);
+  const faces = families
+    .filter((f, i) => PERSIAN_FONT_FACES[f] && families.indexOf(f) === i)
+    .map((f) => PERSIAN_FONT_FACES[f])
+    .join("\n");
+  const link = google.length
+    ? `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?${google.map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700;900`).join("&")}&display=swap">`
+    : "";
+  return `${link}${faces ? `<style>${faces}</style>` : ""}`;
+}
+
+/** Preload the display face only when it is a self-hosted Persian font. */
+function fontPreload(theme: Theme): string {
+  const url = PERSIAN_FONT_PRELOAD[theme.fonts.display];
+  return url ? `<link rel="preload" as="font" type="font/woff2" href="${url}" crossorigin>` : "";
 }
 
 function themeCss(theme: Theme): string {
@@ -538,7 +564,7 @@ export function renderPage(page: Page, manifest: Manifest, options: RenderOption
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(page.name)}</title>
-${fontLink(manifest.theme)}
+${fontPreload(manifest.theme)}${fontLink(manifest.theme)}
 <style>
 ${themeCss(manifest.theme)}
 ${isInteractive ? interactiveCss() : ""}

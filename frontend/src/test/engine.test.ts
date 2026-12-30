@@ -21,13 +21,15 @@ describe("teka-local-v1 generation engine", () => {
     expect(out.stages.map((s) => s.key)).toContain("design_system");
   });
 
-  it("produces RTL Persian output with Vazirmatn for a Persian prompt", () => {
+  it("produces RTL Persian output with a strong Persian display face", () => {
     const out = generateManifest({ prompt: "یک وبسایت رستوران لوکس به نام رامینه" });
     expect(out.intent.language).toBe("fa");
     expect(out.intent.industry).toBe("restaurant");
     expect(out.intent.direction).toBe("luxury");
     expect(out.manifest.theme.dir).toBe("rtl");
-    expect(out.manifest.theme.fonts.display).toBe("Vazirmatn");
+    // v4: Persian sites default to Estedad for display + Vazirmatn for body
+    expect(out.manifest.theme.fonts.display).toBe("Estedad");
+    expect(out.manifest.theme.fonts.body).toBe("Vazirmatn");
     expect(out.manifest.theme.palette.mode).toBe("dark"); // luxury → noir
   });
 

@@ -47,7 +47,9 @@ export default {
       fontFamily: {
         display: ["Space Grotesk", "Vazirmatn", "Inter", "system-ui", "sans-serif"],
         body: ["Inter", "Vazirmatn", "system-ui", "sans-serif"],
-        fa: ["Vazirmatn", "Inter", "system-ui", "sans-serif"],
+        fa: ["Vazirmatn", "Estedad", "Inter", "system-ui", "sans-serif"],
+        estedad: ["Estedad", "Vazirmatn", "system-ui", "sans-serif"],
+        shabnam: ["Shabnam", "Vazirmatn", "system-ui", "sans-serif"],
         mono: ["JetBrains Mono", "ui-monospace", "monospace"],
       },
       fontSize: {
