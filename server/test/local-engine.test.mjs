@@ -90,7 +90,9 @@ describe("local engine pipeline (teka-local-v1)", () => {
     const row = await db.get("SELECT * FROM generation_runs WHERE id = ?", [runId]);
     const manifest = JSON.parse(row.result_manifest);
     assert.equal(manifest.theme.dir, "rtl");
-    assert.equal(manifest.theme.fonts.display, "Vazirmatn");
+    // v4: Persian sites default to Estedad (display) + Vazirmatn (body)
+    assert.equal(manifest.theme.fonts.display, "Estedad");
+    assert.equal(manifest.theme.fonts.body, "Vazirmatn");
   });
 
   test("a canceled run reports honestly and writes no artifact", async () => {

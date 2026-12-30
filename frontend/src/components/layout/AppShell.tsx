@@ -99,6 +99,15 @@ export function AppShell() {
   const location = useLocation();
   const motionKit = useMotion();
 
+  const locale = useAuth((s) => s.user?.locale) ?? "en";
+  /* the whole workspace follows the account language — Persian users get a
+     genuinely RTL product, not just translated strings */
+  useEffect(() => {
+    const root = document.documentElement;
+    root.lang = locale;
+    root.dir = locale === "fa" ? "rtl" : "ltr";
+  }, [locale]);
+
   useHotkey({ key: "n", meta: true }, () => navigate("/generate"));
   useEffect(() => { applyAppearance({ mode: themeMode }); }, [themeMode]);
   useEffect(() => { setSidebarOpen(false); setNotificationsOpen(false); }, [location.pathname, setSidebarOpen, setNotificationsOpen]);

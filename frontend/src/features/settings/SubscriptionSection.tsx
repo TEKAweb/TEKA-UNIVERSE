@@ -126,7 +126,7 @@ export function SubscriptionSection() {
   const currentCode = subscription?.plan.code;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 font-fa" dir="rtl">
       <CurrentPlanCard subscription={subscription} />
 
       {subscription?.status === "pending_star" ? <StarGateCard /> : null}

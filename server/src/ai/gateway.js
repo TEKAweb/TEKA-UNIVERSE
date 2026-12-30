@@ -288,9 +288,17 @@ class Gateway {
       await this.runStage("dependency_validation", async () => {
         for (const page of manifest.pages) {
           const html = manifestToHtml(manifest, page.id, { mode: "static" });
-          const externals = [...html.matchAll(/(?:src|href)\s*=\s*["']https?:\/\/([^/"' ]+)/gi)]
-            .map((m) => m[1])
-            .filter((host) => !/^(fonts\.googleapis\.com|fonts\.gstatic\.com)$/.test(host));
+          /* Trusted font hosts only: Google Fonts, plus jsDelivr for the
+             self-hosted Persian faces (Estedad/Shabnam/Vazirmatn) — and even
+             there only .woff2 files, never scripts or images. */
+          const externals = [...html.matchAll(/(?:src|href)\s*=\s*["']https?:\/\/([^/"' ]+)([^"' ]*)/gi)]
+            .map((m) => ({ host: m[1], path: m[2] }))
+            .filter(({ host, path }) => {
+              if (/^(fonts\.googleapis\.com|fonts\.gstatic\.com)$/.test(host)) return false;
+              if (host === "cdn.jsdelivr.net" && /\.woff2$/i.test(path)) return false;
+              return true;
+            })
+            .map(({ host }) => host);
           if (externals.length) {
             throw new Error(`external references are not allowed in generated sites: ${[...new Set(externals)].join(", ")}`);
           }

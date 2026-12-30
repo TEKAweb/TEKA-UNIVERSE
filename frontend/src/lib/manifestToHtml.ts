@@ -103,7 +103,7 @@ function themeCss(theme: Theme): string {
   --card:${p.mode === "dark" ? p.surface : "#fff"};
 }
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:'${theme.fonts.body}',system-ui,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
+body{background:var(--bg);color:var(--text);font-family:'${theme.fonts.body}',system-ui,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
 h1,h2,h3,.tk-display{font-family:'${theme.fonts.display}',system-ui,sans-serif;line-height:1.15;letter-spacing:-0.01em}
 a{color:inherit;text-decoration:none}
 img{max-width:100%;display:block}
@@ -123,6 +123,15 @@ img{max-width:100%;display:block}
 .tk-g2{grid-template-columns:repeat(2,1fr)}.tk-g3{grid-template-columns:repeat(3,1fr)}.tk-g4{grid-template-columns:repeat(4,1fr)}
 @media(max-width:860px){.tk-g2,.tk-g3,.tk-g4{grid-template-columns:1fr}}
 .tk-center{text-align:center;display:flex;flex-direction:column;align-items:center;gap:18px}
+/* mobile-first: the nav collapses to brand + CTA, the hero breathes */
+.tk-nav-links{display:flex;gap:24px;align-items:center}
+@media(max-width:720px){
+  .tk-nav-links{display:none}
+  .tk-h1{font-size:clamp(30px,8.4vw,44px)}
+  .tk-h2{font-size:clamp(22px,6.4vw,32px)}
+  .wrap{padding:0 18px}
+  .tk-section{padding:var(--py,72px) 0}
+}
 .tk-muted{color:var(--muted)}
 [data-teka-anim]{opacity:0}
 [data-teka-anim].tk-in{animation-fill-mode:both;opacity:1}
@@ -264,7 +273,7 @@ function renderNav(b: Block, theme: Theme, opts?: RenderOptions): string {
   return `<header style="position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)">
 <div class="wrap" style="display:flex;align-items:center;justify-content:space-between;height:64px">
   <a href="${pageHref("#", opts?.linkBase)}" class="tk-display" style="font-weight:700;font-size:18px"><span style="color:var(--accent)">◆</span> ${esc(b.props.headline)}</a>
-  <nav style="display:flex;gap:24px;align-items:center" aria-label="Main">
+  <nav class="tk-nav-links" aria-label="Main">
     ${links.map((l) => `<a href="${pageHref(l.href, opts?.linkBase)}" class="tk-muted" style="font-size:14px;font-weight:500">${esc(l.label)}</a>`).join("")}
     ${b.props.cta ? `<a href="${pageHref("#", opts?.linkBase)}" class="tk-btn tk-primary" style="padding:9px 18px;font-size:14px">${esc(b.props.cta)}</a>` : ""}
   </nav>
@@ -435,7 +444,14 @@ function tgLink(username: unknown, phone: unknown, message: unknown): string {
   return "https://t.me/";
 }
 
-function renderFloating(b: Block, kind: "whatsapp" | "telegram"): string {
+/**
+ * Floating actions. On the published site the button is `position:fixed` and
+ * floats over the page; inside the editor canvas a viewport-fixed element is
+ * both hard to select and composited oddly inside the scaled iframe, so the
+ * editor renders the same button inline (still fully editable) with a note
+ * that it floats on the real site.
+ */
+function renderFloating(b: Block, kind: "whatsapp" | "telegram", opts?: RenderOptions): string {
   const endSide = b.props.position !== "bottom-left"; // default: bottom-right (inset-inline-end)
   const color = String(b.props.color ?? (kind === "whatsapp" ? "#25D366" : "#0088CC"));
   const href = kind === "whatsapp"
@@ -443,15 +459,23 @@ function renderFloating(b: Block, kind: "whatsapp" | "telegram"): string {
     : tgLink(b.props.username, b.props.phone, b.props.message);
   const label = String(b.props.cta ?? (kind === "whatsapp" ? "Chat on WhatsApp" : "Message on Telegram"));
   const icon = kind === "whatsapp" ? WHATSAPP_ICON : TELEGRAM_ICON;
-  return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="tk-fab ${endSide ? "tk-fab-end" : "tk-fab-start"}" style="background:${esc(color)}" aria-label="${esc(label)}">${icon}<span data-teka-text="cta">${esc(label)}</span></a>`;
+  const button = `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="tk-fab ${endSide ? "tk-fab-end" : "tk-fab-start"}" style="background:${esc(color)}" aria-label="${esc(label)}">${icon}<span data-teka-text="cta">${esc(label)}</span></a>`;
+
+  if (opts?.mode === "interactive") {
+    return `<div class="wrap" style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:18px 0">
+      <span class="tk-fab" style="position:static;background:${esc(color)}">${icon}<span data-teka-text="cta">${esc(label)}</span></span>
+      <span class="tk-note">این دکمه در سایت نهایی ثابت و شناور است (${endSide ? "پایین راست" : "پایین چپ"}).</span>
+    </div>`;
+  }
+  return button;
 }
 
-function renderWhatsapp(b: Block): string {
-  return renderFloating(b, "whatsapp");
+function renderWhatsapp(b: Block, _t: Theme, opts?: RenderOptions): string {
+  return renderFloating(b, "whatsapp", opts);
 }
 
-function renderTelegram(b: Block): string {
-  return renderFloating(b, "telegram");
+function renderTelegram(b: Block, _t: Theme, opts?: RenderOptions): string {
+  return renderFloating(b, "telegram", opts);
 }
 
 /**
@@ -504,9 +528,15 @@ function renderEnamad(b: Block): string {
     : "https://trustseal.enamad.ir/";
   const alt = String(b.props.headline ?? "نماد اعتماد الکترونیکی");
 
+  const badge = image
+    ? `<img src="${esc(image)}" alt="${esc(alt)}" loading="lazy" />`
+    : `<span style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px" class="tk-muted">
+         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3z"/><path d="M9.5 12.2l1.8 1.8 3.4-3.6"/></svg>
+         <span>${esc(alt)}<br /><span style="font-size:11px;opacity:.7">تصویر یا اسکریپت نشان را از اینماد بگیرید</span></span>
+       </span>`;
   return `<div class="wrap" style="display:flex;justify-content:center;padding:12px 0">
   <a class="tk-enamad" href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(alt)}"${code ? ` data-enamad="${esc(code)}"` : ""}>
-    ${image ? `<img src="${esc(image)}" alt="${esc(alt)}" loading="lazy" />` : `<span class="tk-note">${esc(alt)}</span>`}
+    ${badge}
   </a>
 </div>`;
 }

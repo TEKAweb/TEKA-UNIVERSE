@@ -74,7 +74,7 @@ function telegramBlock(b, username, message) {
 function enamadBlock(b) {
   return b("enamad", {
     headline: "نماد اعتماد الکترونیکی",
-    imageUrl: "https://trustseal.enamad.ir/image/star.png",
+    imageUrl: "",
     subline: "پیشنهاد می‌شود این نشان در پاورقی و کنار اطلاعات تماس قرار بگیرد.",
   }, { paddingY: 0 });
 }
@@ -118,7 +118,7 @@ function restaurant() {
     }, { paddingY: 104 }, "cinematic"),
     b("logos", {
       headline: "مهمانان ما",
-      items: [{ title: "هفته‌نامه خانواده" }, { title: "رادیو تهران" }, { title: "فستиваль غذای تهران" }, { title: "مجله سفر" }],
+      items: [{ title: "هفته‌نامه خانواده" }, { title: "رادیو تهران" }, { title: "فستیوال غذای تهران" }, { title: "مجله سفر" }],
     }, { paddingY: 40 }),
     b("features", {
       eyebrow: "چرا سفره شب",

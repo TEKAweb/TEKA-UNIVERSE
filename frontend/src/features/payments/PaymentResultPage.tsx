@@ -129,10 +129,11 @@ function PaymentShell({ children }: { children: React.ReactNode }) {
         <div className="absolute -bottom-40 end-1/4 size-[30rem] rounded-full bg-cyber/10 blur-[130px]" />
       </div>
       <motion.div
+        dir="rtl"
         initial={motionKit.still ? false : { opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-        className="relative w-full max-w-lg rounded-2xl border border-line tk-lux-glass p-8 text-center sm:p-10"
+        className="relative w-full max-w-lg rounded-2xl border border-line tk-lux-glass p-8 text-center font-fa sm:p-10"
       >
         {children}
       </motion.div>

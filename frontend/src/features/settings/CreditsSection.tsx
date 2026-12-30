@@ -140,7 +140,7 @@ export function CreditsSection() {
   const gatewayReady = Boolean(gateway?.configured);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 font-fa" dir="rtl">
       {/* balance — the hero number of this page */}
       <Card className="flex flex-wrap items-center gap-6 p-5">
         <div className="flex items-center gap-4">
