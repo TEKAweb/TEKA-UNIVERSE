@@ -174,7 +174,7 @@ export function CopilotPanel({ open, onClose, onLog }: { open: boolean; onClose:
                     ))}
                   </ul>
                   {t.result?.manifest ? (
-                    <div className="mt-2.5 pt-2 border-t border-line/60">
+                    <div className="mt-2.5 pt-2 border-t border-line">
                       {t.applied ? (
                         <span className="inline-flex items-center gap-1.5 text-2xs text-success font-medium">
                           <Check className="size-3" /> {fa ? "روی بوم اعمال شد" : "Applied to canvas"}

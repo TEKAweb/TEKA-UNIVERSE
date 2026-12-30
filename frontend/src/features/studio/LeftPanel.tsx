@@ -57,7 +57,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
   const [newPageName, setNewPageName] = useState("");
   const [deletePageId, setDeletePageId] = useState<string | null>(null);
 
-  if (!manifest || !activePageId) return <aside className="w-64 shrink-0 border-e border-line bg-bg-2/40" />;
+  if (!manifest || !activePageId) return <aside className="h-full w-full border-e border-line tk-chrome" />;
 
   const page = findPage(manifest, activePageId);
   const store = useEditor.getState();
@@ -84,7 +84,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
   ];
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-e border-line bg-bg-2/40">
+    <aside className="tk-chrome tk-chrome-inset flex h-full w-full flex-col border-e border-line">
       <div className="border-b border-line px-2 py-1.5">
         <Tabs compact tabs={tabs} active={tab} onChange={(id) => setTab(id as PanelTab)} />
       </div>

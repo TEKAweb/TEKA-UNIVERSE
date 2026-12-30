@@ -38,8 +38,11 @@ export default {
         "surface-2": "rgb(var(--tk-surface-2) / <alpha-value>)",
         ink: "rgb(var(--tk-ink) / <alpha-value>)",
         "ink-muted": "rgb(var(--tk-ink-muted) / <alpha-value>)",
-        line: "rgb(var(--tk-line) / <alpha-value>)",
-        "line-strong": "rgb(var(--tk-line-strong) / <alpha-value>)",
+        /* line tokens already carry their own alpha (e.g. "167 162 188 / 0.14"),
+           so they must NOT be wrapped in another alpha — that produced an invalid
+           rgb() and every hairline silently fell back to the ink colour. */
+        line: "rgb(var(--tk-line))",
+        "line-strong": "rgb(var(--tk-line-strong))",
       },
       fontFamily: {
         display: ["Space Grotesk", "Vazirmatn", "Inter", "system-ui", "sans-serif"],
@@ -74,6 +77,14 @@ export default {
         "e2": "0 4px 16px -2px rgb(0 0 0 / 0.35)",
         "e3": "0 12px 40px -8px rgb(0 0 0 / 0.45)",
         "e4": "0 24px 80px -12px rgb(0 0 0 / 0.55)",
+        "e5": "0 40px 120px -24px rgb(0 0 0 / 0.62)",
+        /* layered luxury elevation: contact + ambient + light catch */
+        "lux-sm": "0 1px 2px rgb(0 0 0 / 0.18), 0 6px 20px -8px rgb(0 0 0 / 0.32), inset 0 1px 0 rgb(255 255 255 / 0.06)",
+        "lux-md": "0 2px 4px rgb(0 0 0 / 0.16), 0 18px 48px -16px rgb(0 0 0 / 0.42), inset 0 1px 0 rgb(255 255 255 / 0.07)",
+        "lux-lg": "0 4px 8px rgb(0 0 0 / 0.14), 0 34px 90px -24px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.08)",
+        /* the device frame: a bezel ring, a deep drop and a faint brand bloom */
+        "frame": "0 0 0 1px rgb(var(--tk-line-strong)), 0 2px 6px rgb(0 0 0 / 0.22), 0 34px 90px -28px rgb(0 0 0 / 0.6)",
+        "frame-hover": "0 0 0 1px rgb(var(--tk-primary) / 0.45), 0 4px 10px rgb(0 0 0 / 0.24), 0 44px 110px -30px rgb(0 0 0 / 0.66), 0 0 60px -18px rgb(var(--tk-primary) / 0.35)",
         "glow-violet": "0 0 0 1px rgb(var(--tk-primary) / 0.35), 0 8px 40px -6px rgb(var(--tk-primary) / 0.45)",
         "glow-cyber": "0 0 0 1px rgb(var(--tk-secondary) / 0.35), 0 8px 40px -6px rgb(var(--tk-secondary) / 0.45)",
         "glow-gold": "0 0 0 1px rgb(var(--tk-accent) / 0.40), 0 8px 44px -6px rgb(var(--tk-accent) / 0.42)",

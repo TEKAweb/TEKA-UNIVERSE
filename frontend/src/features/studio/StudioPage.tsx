@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { motion } from "framer-motion";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import { useEditor } from "@/stores/editor";
 import { toast } from "@/stores/toast";
 import { useHotkey } from "@/hooks";
+import { useMotion } from "@/design-system/motion";
 import { Button } from "@/components/ui/Button";
-import { EmptyState, Spinner } from "@/components/ui/primitives";
+import { EmptyState, Skeleton, Spinner } from "@/components/ui/primitives";
 import { errText, makeLog } from "./shared";
 import type { PushLog, StudioLogEntry } from "./shared";
 import TopBar from "./TopBar";
@@ -17,6 +19,7 @@ import BottomPanel from "./BottomPanel";
 import CodeView from "./CodeView";
 import { CopilotPanel } from "./CopilotPanel";
 import { AiPanel } from "./AiPanel";
+import { StudioPanels } from "./StudioPanels";
 
 type LoadStatus = "loading" | "error" | "ready";
 
@@ -34,6 +37,7 @@ function isTyping(): boolean {
 export default function StudioPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
+  const motionKit = useMotion();
 
   const [status, setStatus] = useState<LoadStatus>("loading");
   const [errorText, setErrorText] = useState("");
@@ -122,32 +126,79 @@ export default function StudioPage() {
   });
 
   if (status === "loading") {
+    /* Studio-shaped skeleton — the chrome appears immediately, the canvas
+       shimmer says "we are loading your project" without a bare spinner. */
     return (
-      <div className="grid h-full place-items-center">
-        <div className="flex items-center gap-3 text-sm text-ink-muted">
-          <Spinner />
-          Loading project…
+      <motion.div
+        className="flex h-full min-h-0 flex-col"
+        initial="hidden"
+        animate="show"
+        variants={motionKit.variants.fade}
+        aria-busy="true"
+        aria-live="polite"
+      >
+        <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface/60 px-3">
+          <Skeleton className="size-8 rounded-lg" />
+          <Skeleton className="h-3 w-40" />
+          <div className="mx-auto flex items-center gap-2">
+            <Skeleton className="h-8 w-32 rounded-lg" />
+            <Skeleton className="h-8 w-16 rounded-lg" />
+          </div>
+          <div className="ms-auto flex items-center gap-2">
+            <Skeleton className="h-8 w-20 rounded-lg" />
+            <Skeleton className="h-8 w-24 rounded-lg" />
+          </div>
         </div>
-      </div>
+        <div className="flex min-h-0 flex-1">
+          <div className="flex w-64 shrink-0 flex-col gap-2 border-e border-line bg-bg-2/40 p-3">
+            <Skeleton className="h-7 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-2/3" />
+          </div>
+          <div className="tk-canvas-grid relative flex min-w-0 flex-1 items-center justify-center overflow-hidden">
+            <Skeleton className="h-[62%] w-[78%] rounded-xl shadow-frame" />
+          </div>
+          <div className="flex w-72 shrink-0 flex-col gap-3 border-s border-line bg-bg-2/40 p-3">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-20 w-full" />
+          </div>
+        </div>
+        <div className="flex h-10 shrink-0 items-center gap-2 border-t border-line bg-bg-2/60 px-3">
+          <Skeleton className="h-6 w-20" />
+          <span className="flex items-center gap-2 text-2xs text-ink-muted">
+            <Spinner className="size-3" /> Loading project…
+          </span>
+        </div>
+      </motion.div>
     );
   }
 
   if (status === "error") {
     return (
-      <div className="grid h-full place-items-center">
-        <EmptyState
-          icon={<AlertTriangle className="size-5" />}
-          title="Could not open project"
-          description={errorText || "The project is unavailable right now."}
-          action={
-            <div className="flex gap-2">
-              <Button variant="outline" icon={<RefreshCw className="size-3.5" />} onClick={() => void load()}>
-                Try again
-              </Button>
-              <Button variant="ghost" onClick={() => navigate("/app")}>Back to dashboard</Button>
-            </div>
-          }
-        />
+      <div className="grid h-full place-items-center px-6">
+        <motion.div
+          initial="hidden"
+          animate="show"
+          variants={motionKit.variants.rise}
+          transition={motionKit.spring}
+          className="max-w-md"
+        >
+          <EmptyState
+            icon={<AlertTriangle className="size-5" />}
+            title="Could not open project"
+            description={errorText || "The project is unavailable right now."}
+            action={
+              <div className="flex gap-2">
+                <Button variant="outline" icon={<RefreshCw className="size-3.5" />} onClick={() => void load()}>
+                  Try again
+                </Button>
+                <Button variant="ghost" onClick={() => navigate("/app")}>Back to dashboard</Button>
+              </div>
+            }
+          />
+        </motion.div>
       </div>
     );
   }
@@ -166,13 +217,18 @@ export default function StudioPage() {
         saving={saving}
         onSave={() => { void saveRef.current(); }}
       />
-      <div className="flex min-h-0 flex-1">
-        <LeftPanel onLog={pushLog} />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {codeOpen ? <CodeView onLog={pushLog} /> : <CanvasStage frameRef={frameRef} onLog={pushLog} />}
-        </div>
-        <Inspector onLog={pushLog} />
-      </div>
+      <motion.div
+        className="min-h-0 flex-1"
+        initial="hidden"
+        animate="show"
+        variants={motionKit.variants.fade}
+      >
+        <StudioPanels
+          left={<LeftPanel onLog={pushLog} />}
+          center={codeOpen ? <CodeView onLog={pushLog} /> : <CanvasStage frameRef={frameRef} onLog={pushLog} />}
+          right={<Inspector onLog={pushLog} />}
+        />
+      </motion.div>
       <BottomPanel logs={logs} frameRef={frameRef} onLog={pushLog} />
       <CopilotPanel open={copilotOpen} onClose={() => setCopilotOpen(false)} onLog={pushLog} />
       <AiPanel open={aiOpen} onClose={() => setAiOpen(false)} onLog={pushLog} />

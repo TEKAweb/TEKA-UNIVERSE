@@ -37,9 +37,54 @@ export const elevation = {
   e2: "0 4px 16px -2px rgb(0 0 0 / 0.35)",
   e3: "0 12px 40px -8px rgb(0 0 0 / 0.45)",
   e4: "0 24px 80px -12px rgb(0 0 0 / 0.55)",
+  e5: "0 40px 120px -24px rgb(0 0 0 / 0.62)",
+  /* soft, layered elevation — the "expensive" look: a tight contact shadow
+     plus a wide ambient wash plus a 1px light catch on the top edge. */
+  luxSm: "0 1px 2px rgb(0 0 0 / 0.18), 0 6px 20px -8px rgb(0 0 0 / 0.32)",
+  luxMd: "0 2px 4px rgb(0 0 0 / 0.16), 0 18px 48px -16px rgb(0 0 0 / 0.42)",
+  luxLg: "0 4px 8px rgb(0 0 0 / 0.14), 0 34px 90px -24px rgb(0 0 0 / 0.5)",
   glowViolet: "0 0 0 1px rgb(134 87 255 / 0.35), 0 8px 40px -6px rgb(134 87 255 / 0.45)",
   glowCyber: "0 0 0 1px rgb(75 157 255 / 0.35), 0 8px 40px -6px rgb(75 157 255 / 0.45)",
   glowGold: "0 0 0 1px rgb(230 188 95 / 0.40), 0 8px 44px -6px rgb(230 188 95 / 0.42)",
+} as const;
+
+/**
+ * Motion vocabulary consumed by framer-motion. Every preset is tuned for the
+ * same personality: quick to respond, never bouncy enough to feel playful in a
+ * tool. `minimal` collapses to near-instant for reduced-motion users.
+ */
+export const motionPresets = {
+  vivid: {
+    spring: { type: "spring", stiffness: 320, damping: 28, mass: 0.85 },
+    springSoft: { type: "spring", stiffness: 210, damping: 26, mass: 0.9 },
+    duration: 0.42,
+    stagger: 0.055,
+  },
+  standard: {
+    spring: { type: "spring", stiffness: 280, damping: 30, mass: 0.9 },
+    springSoft: { type: "spring", stiffness: 190, damping: 28, mass: 0.95 },
+    duration: 0.34,
+    stagger: 0.045,
+  },
+  calm: {
+    spring: { type: "spring", stiffness: 200, damping: 34, mass: 1 },
+    springSoft: { type: "spring", stiffness: 150, damping: 32, mass: 1 },
+    duration: 0.26,
+    stagger: 0.02,
+  },
+  minimal: {
+    spring: { type: "tween", duration: 0.01, ease: "linear" },
+    springSoft: { type: "tween", duration: 0.01, ease: "linear" },
+    duration: 0.01,
+    stagger: 0,
+  },
+} as const;
+
+export type MotionPreset = keyof typeof motionPresets;
+
+/** Studio chrome metrics — one place for the panel rhythm. */
+export const studio = {
+  panel: { leftWidth: 272, leftMin: 208, inspectorWidth: 328, inspectorMin: 248, canvasMin: 320 },
 } as const;
 
 export const motion = {
@@ -54,7 +99,7 @@ export const motion = {
 
 export type ThemeMode = "dark" | "light" | "system";
 
-import { DEFAULT_PRESETS, DEFAULT_UI_PREFS, getPreset, hexToTriplet, readStoredPrefs, sanitizePrefs, type UiPrefs } from "./themes";
+import { DEFAULT_PRESETS, DEFAULT_UI_PREFS, getPreset, hexToTriplet, readStoredPrefs, sanitizePrefs, type MotionLevel, type UiPrefs } from "./themes";
 
 export type { Density, MotionLevel, ThemePreset, UiPrefs } from "./themes";
 export { DEFAULT_UI_PREFS, THEME_FAMILIES, THEME_PRESETS, presetsForMode, sanitizePrefs } from "./themes";
@@ -130,6 +175,8 @@ export function applyAppearance(opts: { mode?: ThemeMode; presetId?: string | nu
   root.dataset.density = prefs.density;
   const motion = prefs.motion === "standard" && prefersReducedMotion() ? "minimal" : prefs.motion;
   root.dataset.motion = motion;
+  // Tell the framer-motion layer (design-system/motion.ts) that the level moved.
+  document.dispatchEvent(new CustomEvent("teka:appearance"));
 }
 
 export function readStoredMode(): ThemeMode {
@@ -151,4 +198,16 @@ export function applyTheme(mode: ThemeMode): void {
 
 export function resolvedTheme(): "dark" | "light" {
   return resolvedMode(readStoredMode());
+}
+
+/**
+ * The motion level currently applied to the document. framer-motion call sites
+ * read this instead of the OS query directly so the Personalization Studio
+ * ("calm", "minimal"…) and prefers-reduced-motion stay in sync with one source.
+ */
+export function activeMotionLevel(): MotionLevel {
+  const attr = typeof document !== "undefined" ? document.documentElement.dataset.motion : undefined;
+  if (attr === "vivid" || attr === "standard" || attr === "calm" || attr === "minimal") return attr;
+  const stored = readStoredPrefs().motion ?? DEFAULT_UI_PREFS.motion;
+  return stored === "standard" && prefersReducedMotion() ? "minimal" : stored;
 }

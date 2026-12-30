@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { useMotion } from "@/design-system/motion";
 
 export function Card({ className, children, ...rest }: { className?: string; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return (
@@ -50,13 +52,28 @@ export function Skeleton({ className }: { className?: string }) {
 }
 
 export function EmptyState({ icon, title, description, action }: { icon?: ReactNode; title: string; description?: string; action?: ReactNode }) {
+  const motionKit = useMotion();
   return (
-    <div className="flex flex-col items-center justify-center text-center py-16 px-6 gap-3">
-      {icon ? <div className="size-12 rounded-xl bg-surface-2 border border-line grid place-items-center text-ink-muted">{icon}</div> : null}
+    <motion.div
+      className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center"
+      initial={motionKit.still ? false : { opacity: 0, y: 14, scale: 0.99 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={motionKit.springSoft}
+    >
+      {icon ? (
+        <motion.div
+          className="grid size-12 place-items-center rounded-xl border border-line bg-surface-2 text-ink-muted shadow-lux-sm"
+          initial={motionKit.still ? false : { scale: 0.85 }}
+          animate={{ scale: 1 }}
+          transition={motionKit.spring}
+        >
+          {icon}
+        </motion.div>
+      ) : null}
       <h3 className="font-display font-semibold text-md">{title}</h3>
-      {description ? <p className="text-sm text-ink-muted max-w-sm">{description}</p> : null}
+      {description ? <p className="max-w-sm text-sm leading-relaxed text-ink-muted">{description}</p> : null}
       {action}
-    </div>
+    </motion.div>
   );
 }
 

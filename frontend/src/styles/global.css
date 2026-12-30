@@ -16,6 +16,11 @@
   --tk-ink-muted: 167 162 188; /* #A7A2BC */
   --tk-line: 167 162 188 / 0.14;
   --tk-line-strong: 167 162 188 / 0.30;
+  /* glass recipe — one place, consumed by every floating surface */
+  --tk-glass: 18 22 38 / 0.62;
+  --tk-glass-strong: 20 25 43 / 0.86;
+  --tk-hairline-light: 255 255 255 / 0.08;
+  --tk-elev-glass: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 18px 48px -18px rgb(0 0 0 / 0.6);
 }
 
 [data-theme="light"] {
@@ -27,6 +32,10 @@
   --tk-ink-muted: 92 98 115;
   --tk-line: 16 19 33 / 0.10;
   --tk-line-strong: 16 19 33 / 0.24;
+  --tk-glass: 255 255 255 / 0.72;
+  --tk-glass-strong: 255 255 255 / 0.92;
+  --tk-hairline-light: 255 255 255 / 0.9;
+  --tk-elev-glass: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 18px 44px -20px rgb(16 19 33 / 0.28);
 }
 
 html,
@@ -66,11 +75,17 @@ body {
   background: transparent;
 }
 
-/* Focus rings — accessible and consistent */
+/* Focus rings — accessible, consistent, with a soft primary halo */
 :where(a, button, input, textarea, select, [tabindex]):focus-visible {
-  outline: 2px solid rgb(var(--tk-primary) / 0.7);
+  outline: 2px solid rgb(var(--tk-primary) / 0.75);
   outline-offset: 2px;
   border-radius: 6px;
+  box-shadow: 0 0 0 4px rgb(var(--tk-primary) / 0.14);
+}
+:where(input, textarea, select):focus-visible {
+  outline: none;
+  border-color: rgb(var(--tk-primary) / 0.65);
+  box-shadow: 0 0 0 3px rgb(var(--tk-primary) / 0.16), 0 0 24px -6px rgb(var(--tk-primary) / 0.45);
 }
 
 @layer components {
@@ -149,6 +164,142 @@ body {
   [dir="rtl"] .tk-hairline-glow::after {
     background: linear-gradient(270deg, transparent, rgb(var(--tk-primary) / 0.5), rgb(var(--tk-secondary) / 0.5), transparent);
   }
+
+  /* ── v1.6 luxury surfaces ───────────────────────────────────── */
+  /* Floating glass card: layered surface, hairline light catch, wide ambient shadow. */
+  .tk-lux-glass {
+    background: linear-gradient(180deg, rgb(var(--tk-glass-strong)), rgb(var(--tk-glass)));
+    backdrop-filter: blur(26px) saturate(140%);
+    -webkit-backdrop-filter: blur(26px) saturate(140%);
+    border-radius: 20px;
+    box-shadow: var(--tk-elev-glass);
+  }
+  /* Studio chrome (panels, bars): quieter than a floating card, still layered. */
+  .tk-chrome {
+    background: linear-gradient(180deg, rgb(var(--tk-surface) / 0.82), rgb(var(--tk-surface) / 0.62));
+    backdrop-filter: blur(20px) saturate(120%);
+    -webkit-backdrop-filter: blur(20px) saturate(120%);
+  }
+  .tk-chrome-inset {
+    box-shadow: inset 0 1px 0 var(--tk-hairline-light);
+  }
+  /* Hover lift used by cards, swatches and frame shells. */
+  .tk-lift {
+    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.45s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s ease;
+  }
+  .tk-lift:hover {
+    transform: translateY(-2px);
+  }
+  /* Segment control — the device switcher / density picker shell. */
+  .tk-segment {
+    background: rgb(var(--tk-bg-2) / 0.7);
+    border: 1px solid rgb(var(--tk-line));
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.18), inset 0 -1px 0 var(--tk-hairline-light);
+  }
+  /* Panel separator (react-resizable-panels) — invisible until approached. */
+  .tk-resizer {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    cursor: col-resize;
+    touch-action: none;
+    transition: background 0.25s ease;
+  }
+  .tk-resizer::after {
+    content: "";
+    width: 2px;
+    height: 34px;
+    border-radius: 2px;
+    background: rgb(var(--tk-line-strong));
+    opacity: 0;
+    transition: opacity 0.2s ease, background 0.2s ease, height 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .tk-resizer:hover::after,
+  .tk-resizer[data-resize-handle-active]::after,
+  .tk-resizer:focus-visible::after {
+    opacity: 1;
+    background: rgb(var(--tk-primary) / 0.75);
+    height: 52px;
+  }
+  .tk-resizer:focus-visible {
+    outline: none;
+  }
+  .tk-resizer:hover {
+    background: rgb(var(--tk-primary) / 0.05);
+  }
+  /* ── Canvas atmosphere ──────────────────────────────────────── */
+  .tk-canvas-grid {
+    background-color: rgb(var(--tk-bg-2));
+    background-image:
+      radial-gradient(circle at 50% 0%, rgb(var(--tk-primary) / 0.07), transparent 58%),
+      linear-gradient(rgb(var(--tk-line)) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--tk-line)) 1px, transparent 1px);
+    background-size: 100% 100%, 22px 22px, 22px 22px;
+  }
+  /* a second, larger grid that drifts — reads as depth, not noise */
+  .tk-canvas-grid::before {
+    content: "";
+    position: absolute;
+    inset: -44px;
+    background-image:
+      linear-gradient(rgb(var(--tk-line-strong)) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--tk-line-strong)) 1px, transparent 1px);
+    background-size: 132px 132px;
+    opacity: 0.35;
+    animation: tk-grid-drift 38s linear infinite;
+    pointer-events: none;
+  }
+  @keyframes tk-grid-drift {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(132px, 132px, 0); }
+  }
+  .tk-canvas-vignette {
+    background: radial-gradient(120% 90% at 50% 0%, transparent 40%, rgb(var(--tk-bg) / 0.55) 100%);
+  }
+  /* the live-selection halo breathes very slowly — presence, not noise */
+  .tk-sel-breathe {
+    animation: tk-sel-breathe 4.2s ease-in-out infinite;
+  }
+  @keyframes tk-sel-breathe {
+    0%, 100% { opacity: 0.28; }
+    50% { opacity: 0.75; }
+  }
+  /* ── Motion-level overrides ─────────────────────────────────── */
+  [data-motion="minimal"] .tk-lift:hover,
+  [data-motion="calm"] .tk-lift:hover {
+    transform: none;
+  }
+  [data-motion="minimal"] .tk-canvas-grid::before {
+    animation: none;
+  }
+  [data-motion="calm"] .tk-canvas-grid::before {
+    animation-duration: 90s;
+  }
+  [data-motion="minimal"] .tk-sel-breathe,
+  [data-motion="calm"] .tk-sel-breathe {
+    animation: none;
+    opacity: 0.45;
+  }
+}
+
+/* Light mode — same geometry, softer physics: shadows lose their black,
+   glass gains opacity, hairlines gain a touch more contrast. */
+[data-theme="light"] .tk-lux-glass {
+  border: 1px solid rgb(var(--tk-line));
+}
+[data-theme="light"] body::before {
+  opacity: 0.85;
+}
+[data-theme="light"] .tk-chrome {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.86), rgb(255 255 255 / 0.66));
+}
+[data-theme="light"] .tk-canvas-grid {
+  background-image:
+    radial-gradient(circle at 50% 0%, rgb(var(--tk-primary) / 0.06), transparent 58%),
+    linear-gradient(rgb(var(--tk-line)) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--tk-line)) 1px, transparent 1px);
 }
 
 /* Reduced motion: honor the user, keep content accessible */

@@ -139,11 +139,11 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
   const hasMaxWidth = storedMaxWidth !== null;
   const maxWidth = maxDraft ?? storedMaxWidth ?? 1120;
 
-  if (!manifest) return <aside className="w-72 shrink-0 border-s border-line bg-bg-2/40" />;
+  if (!manifest) return <aside className="h-full w-full border-s border-line tk-chrome" />;
 
   if (!block) {
     return (
-      <aside className="w-72 shrink-0 overflow-y-auto border-s border-line bg-bg-2/40">
+      <aside className="tk-chrome h-full w-full overflow-y-auto border-s border-line">
         <Section title="Theme">
           <ThemeSummary theme={manifest.theme} manifest={manifest} />
           <p className="text-2xs leading-relaxed text-ink-muted">Select a block on the canvas to edit its content, spacing and motion.</p>
@@ -180,7 +180,7 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
   };
 
   return (
-    <aside className="w-72 shrink-0 overflow-y-auto border-s border-line bg-bg-2/40">
+    <aside className="tk-chrome h-full w-full overflow-y-auto border-s border-line">
       {/* header */}
       <div className="flex items-start justify-between gap-2 border-b border-line px-3 py-2.5">
         <div className="min-w-0">

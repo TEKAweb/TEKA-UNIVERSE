@@ -60,7 +60,7 @@ function AiActivity() {
     );
   }
   return (
-    <div className="divide-y divide-line/60">
+    <div className="divide-y divide-line">
       {runs.map((run) => (
         <div key={run.id} className="flex items-center gap-2 px-3 py-2">
           <Badge tone={STATUS_TONE[run.status]}>{run.status}</Badge>
@@ -103,8 +103,11 @@ export default function BottomPanel({
   };
 
   return (
-    <section className={cn("flex shrink-0 flex-col border-t border-line bg-bg-2/60", collapsed ? "h-9" : "h-40")}>
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line/60 px-3">
+    <section className={cn(
+      "tk-chrome tk-chrome-inset flex shrink-0 flex-col border-t border-line transition-[height] duration-300 ease-standard",
+      collapsed ? "h-9" : "h-40",
+    )}>
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
         <Tabs
           compact
           tabs={[
@@ -125,7 +128,7 @@ export default function BottomPanel({
             type="button"
             onClick={() => setCollapsed((v) => !v)}
             aria-label={collapsed ? "Expand bottom panel" : "Collapse bottom panel"}
-            className="grid size-6 place-items-center rounded text-ink-muted hover:text-ink"
+            className="grid size-6 place-items-center rounded text-ink-muted transition-transform duration-300 hover:text-ink"
           >
             {collapsed ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
           </button>
