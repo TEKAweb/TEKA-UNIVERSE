@@ -202,7 +202,7 @@ test("the gateway callback credits the wallet exactly once", async () => {
   assert.equal(verifyCalls[0].body.authority, "AUTH-1");
 
   const ledger = await api("/credits/transactions", { token });
-  const purchase = ledger.json.data.find((t) => t.reason === "plan_purchase");
+  const purchase = ledger.json.data.find((t) => t.reason === "credit_purchase");
   assert.ok(purchase, "the purchase is visible in the ledger");
   assert.equal(purchase.amount, 2000);
 });

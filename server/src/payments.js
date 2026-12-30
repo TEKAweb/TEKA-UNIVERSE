@@ -239,7 +239,7 @@ export function paymentRoutes() {
         return { applied: false, alreadyPaid: current?.status === "paid", credits: Number(current?.credits ?? 0) };
       }
       if (Number(payment.credits) > 0) {
-        await grantCredits(payment.user_id, Number(payment.credits), "plan_purchase", {
+        await grantCredits(payment.user_id, Number(payment.credits), payment.plan_code ? "plan_purchase" : "credit_purchase", {
           payment_id: payment.id,
           gateway: payment.gateway,
           ref_id: verified.refId,

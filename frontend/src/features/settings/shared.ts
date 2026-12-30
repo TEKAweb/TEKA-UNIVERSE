@@ -9,6 +9,7 @@ export const REASON_LABELS: Record<string, string> = {
   refund: "Refund",
   admin_grant: "Admin grant",
   plan_purchase: "Plan purchase",
+  credit_purchase: "Credit purchase",
   plan_change: "Plan change",
 };
 

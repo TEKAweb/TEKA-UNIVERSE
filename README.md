@@ -195,3 +195,14 @@ Released under the [MIT license](LICENSE).
 <sub>**TEKA — Made for Technology.** Built under a Deep Obsidian sky. <a href="#-the-experience">Back to the top</a></sub>
 
 </div>
+
+## Iran-first features (v4)
+
+TEKA ships a complete Iranian commerce and content layer: ZarinPal checkout with
+idempotent credit grants, seven hand-authored Persian business templates, floating
+WhatsApp/Telegram actions, a smart contact form (Telegram bot token encrypted at
+rest), the Enamad trust badge, and Persian typography (Estedad, Vazirmatn,
+Shabnam). Persian accounts get a genuinely RTL workspace.
+
+See [docs/IRAN-FEATURES.md](docs/IRAN-FEATURES.md) for the full operating guide.
+
