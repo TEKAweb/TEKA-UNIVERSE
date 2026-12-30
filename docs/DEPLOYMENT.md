@@ -107,6 +107,31 @@ OAuth app configuration:
   affected users re-link GitHub (Settings → Connections) after the key is
   restored.
 
+## 3.1 · Iranian payments (ZarinPal)
+
+Checkout is optional: without the gateway variables the payments API answers
+`503 gateway_not_configured` and the UI hides the buy buttons (nothing fails in
+the browser).
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `ZARINPAL_MERCHANT_ID` | yes | Merchant UUID from the ZarinPal panel |
+| `ZARINPAL_CALLBACK_URL` | yes | `https://<your-domain>/api/v1/payments/verify` |
+| `ZARINPAL_SANDBOX` | no | `true` → sandbox gateway, no real money |
+| `ZARINPAL_API_BASE` | no | test / self-hosted proxy override of the gateway base URL |
+| `TEKA_PLAN_PRICE_PRO_TOMANS` | no | default `490000` |
+| `TEKA_PLAN_PRICE_BUSINESS_TOMANS` | no | default `1900000` |
+
+Money rules enforced in code (`server/src/payments.js`):
+
+- amounts are **Tomans** end to end; the browser sends a package id only, and a
+  client-sent amount is rejected with `422 amount_not_allowed`;
+- the pending → paid flip and the credit grant share one transaction keyed by
+  `payment:<id>`, and `payments.authority` is UNIQUE — a replayed callback,
+  a double-click or a retry can never double-credit;
+- ZarinPal's "already verified" answer (code `101`) is treated as success;
+- logs carry the payment id and gateway codes, never the merchant id or a token.
+
 ## 4 · Rollback
 
 - **App**: redeploy the previous build (Vercel instant rollback) — the schema
