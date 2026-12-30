@@ -281,8 +281,9 @@ export const api = {
   },
 
   /* Marketplace — curated engine-generated templates (spec §11) */
-  async marketplaceTemplates(): Promise<MarketplaceTemplate[]> {
-    const r = await request<{ data: MarketplaceTemplate[]; payments_status: string }>("/marketplace/templates", {}, 10000);
+  async marketplaceTemplates(lang?: string): Promise<MarketplaceTemplate[]> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+    const r = await request<{ data: MarketplaceTemplate[]; payments_status: string }>(`/marketplace/templates${qs}`, {}, 10000);
     return r.data;
   },
   async installTemplate(templateId: string, name?: string): Promise<ProjectFull> {

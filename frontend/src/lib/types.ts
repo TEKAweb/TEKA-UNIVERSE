@@ -386,6 +386,10 @@ export interface ApiErrorShape {
 
 /* ── Marketplace (spec §11) ── */
 export interface MarketplaceTemplate {
+  name_en?: string;
+  featured_iran?: boolean;
+  badge?: string | null;
+  language?: "fa" | "en";
   id: string;
   name: string;
   description: string;
