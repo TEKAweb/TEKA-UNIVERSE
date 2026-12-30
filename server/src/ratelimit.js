@@ -16,7 +16,7 @@ import { db, engine } from "./db.js";
 import { ah } from "./util.js";
 
 const WINDOW_MS = 60_000;
-const LIMITS = { general: 240, auth: 15, generation: 10, star: 5, admin: 120 };
+const LIMITS = { general: 240, auth: 15, generation: 10, star: 5, admin: 120, payment: 20, paymentVerify: 60 };
 
 /* in-process fallback store — used only when the durable store throws */
 const memory = new Map();

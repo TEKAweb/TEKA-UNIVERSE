@@ -277,6 +277,50 @@ CREATE TABLE IF NOT EXISTS system_leases (
   renewed_at TEXT NOT NULL
 )`;
 
+/* ── Iranian payments (ZarinPal) ──────────────────────────────────────────
+ * One row per payment attempt. `authority` is the gateway's reference and is
+ * unique, so a replayed callback can never create a second credit grant.
+ * `raw_response` keeps the gateway answer for support/audit — it never holds
+ * the merchant key and is never returned to the browser. */
+const PAYMENTS_TABLE = `
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount_tomans INTEGER NOT NULL,
+  credits INTEGER NOT NULL DEFAULT 0,
+  plan_code TEXT,
+  gateway TEXT NOT NULL DEFAULT 'zarinpal',
+  authority TEXT,
+  ref_id TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  description TEXT,
+  created_at TEXT NOT NULL,
+  verified_at TEXT,
+  raw_response TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_authority
+  ON payments(authority) WHERE authority IS NOT NULL`;
+
+/* ── contact channels for generated sites (Telegram bot token at rest) ────
+ * The bot token lives in `secret` (encrypted with TEKA_TOKEN_KEY). The public
+ * site only ever knows the channel id; the server signs the Bot API call. */
+const CONTACT_CHANNELS_TABLE = `
+CREATE TABLE IF NOT EXISTS contact_channels (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  label TEXT,
+  chat_id TEXT,
+  secret TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_contact_channels_user ON contact_channels(user_id, project_id)`;
+
+
 export const MIGRATIONS = [
   /* ── core schema ── */
   { id: "001_core_schema", sqlite: CORE_TABLES.replace(/__AUTO__/g, ID.sqliteAuto) },
@@ -414,4 +458,12 @@ CREATE INDEX IF NOT EXISTS idx_rate_reset ON rate_limits(reset_at)`,
     sqlite: "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_github_id_unique ON users(github_id) WHERE github_id IS NOT NULL",
     postgres: "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_github_id_unique ON users(github_id) WHERE github_id IS NOT NULL",
   },
+
+  /* ══ v4 · Iran-first commerce ═════════════════════════════════════════ */
+
+  /* ZarinPal payment attempts — additive, no existing row is touched */
+  tableStep("020_payments_table", PAYMENTS_TABLE),
+
+  /* Telegram/WhatsApp contact channels for generated sites (secret at rest) */
+  tableStep("021_contact_channels_table", CONTACT_CHANNELS_TABLE),
 ];

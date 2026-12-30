@@ -21,6 +21,7 @@ import {
 } from "./store.js";
 import { nowIso, newId, newToken, sha256 } from "./util.js";
 import { encryptToken, decryptToken, tokenEncryptionEnabled } from "./secretbox.js";
+import { PLAN_PRICES_TOMANS } from "./pricing.js";
 
 /** The one async data facade every module uses. */
 export const db = { run, get, all, exec };
@@ -91,6 +92,10 @@ function planRow(row) {
     price_monthly: row.price_monthly, pricing_status: row.pricing_status,
     credits_monthly: row.credits_monthly, max_projects: row.max_projects,
     features: JSON.parse(row.features ?? "{}"),
+    /* Iran-first pricing: Tomans are what the checkout charges. Kept separate
+       from price_monthly (the legacy USD column) so nothing else changes. */
+    price_tomans: PLAN_PRICES_TOMANS[row.code] ?? 0,
+    price_tomans_label: `${Number(PLAN_PRICES_TOMANS[row.code] ?? 0).toLocaleString("fa-IR")} تومان`,
   };
 }
 
