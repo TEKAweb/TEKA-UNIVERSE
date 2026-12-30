@@ -16,7 +16,7 @@ import { critiqueManifest, applyCriticFixes, saveManifestVersion } from "./intel
 import { manifestToHtml, validateManifest } from "../dist/shared.mjs";
 
 /** Runs the audit + planning steps and stores an agent run awaiting approval. */
-export function startAgentRun(project, userId) {
+export async function startAgentRun(project, userId) {
   const manifest = JSON.parse(project.manifest);
   const t0 = Date.now();
   const steps = [];
@@ -55,12 +55,13 @@ export function startAgentRun(project, userId) {
   steps.push({ key: "plan", ms: Date.now() - s2, detail: `${plan.length} step(s) proposed` });
 
   const id = newId("ag");
-  db.prepare(
+  await db.run(
     `INSERT INTO agent_runs (id, project_id, user_id, status, findings, plan, steps, created_at)
      VALUES (?, ?, ?, 'awaiting_approval', ?, ?, ?, ?)`,
-  ).run(id, project.id, userId, JSON.stringify(critic.findings), JSON.stringify(plan), JSON.stringify(steps), nowIso());
+    [id, project.id, userId, JSON.stringify(critic.findings), JSON.stringify(plan), JSON.stringify(steps), nowIso()],
+  );
 
-  pushActivity(userId, "agent.started", "project", project.id, { run: id, findings: critic.findings.length });
+  await pushActivity(userId, "agent.started", "project", project.id, { run: id, findings: critic.findings.length });
   return {
     id, project_id: project.id, status: "awaiting_approval",
     findings: critic.findings, plan, steps,
@@ -70,7 +71,7 @@ export function startAgentRun(project, userId) {
 }
 
 /** Executes the approved plan steps on the project (versioned, exactly once). */
-export function executeAgentRun(run, project, userId, approvedStepIds) {
+export async function executeAgentRun(run, project, userId, approvedStepIds) {
   if (run.status !== "awaiting_approval") {
     return { ok: false, error: `Run is already ${run.status}.` };
   }
@@ -84,8 +85,10 @@ export function executeAgentRun(run, project, userId, approvedStepIds) {
     ? plan.filter((p) => approvedStepIds.includes(p.id))
     : plan.filter((p) => p.risk === "safe");
   if (wanted.length === 0) {
-    db.prepare("UPDATE agent_runs SET status = 'completed', finished_at = ?, executed = ? WHERE id = ?")
-      .run(nowIso(), JSON.stringify({ applied: [], changes: [], note: "nothing approved" }), run.id);
+    await db.run(
+      "UPDATE agent_runs SET status = 'completed', finished_at = ?, executed = ? WHERE id = ?",
+      [nowIso(), JSON.stringify({ applied: [], changes: [], note: "nothing approved" }), run.id],
+    );
     return { ok: true, applied: [], changes: [], note: "No steps were approved — the project was not modified." };
   }
 
@@ -96,7 +99,7 @@ export function executeAgentRun(run, project, userId, approvedStepIds) {
   const structureBefore = validateManifest(manifest).length;
 
   const { manifest: next, applied, changes } = applyCriticFixes(manifest, wanted.map((p) => p.code), findings);
-  const version = saveManifestVersion(project, next, `TEKA Agent: ${changes.slice(0, 2).join(", ")}${changes.length > 2 ? ` +${changes.length - 2}` : ""}`, userId);
+  const version = await saveManifestVersion(project, next, `TEKA Agent: ${changes.slice(0, 2).join(", ")}${changes.length > 2 ? ` +${changes.length - 2}` : ""}`, userId);
 
   // step — verify: re-run the critic + structural gate on the result (the agent's "test" stage)
   const s3 = Date.now();
@@ -127,11 +130,13 @@ export function executeAgentRun(run, project, userId, approvedStepIds) {
   execSteps.push({ key: "verify", ms: Date.now() - s3, detail: verifyDetail });
   execSteps.push({ key: "report", ms: 0, detail: changes.join(" · ") || "no changes" });
 
-  db.prepare("UPDATE agent_runs SET status = 'completed', finished_at = ?, executed = ?, steps = ? WHERE id = ?")
-    .run(nowIso(), JSON.stringify({ applied, changes, version, verification }), JSON.stringify(execSteps), run.id);
+  await db.run(
+    "UPDATE agent_runs SET status = 'completed', finished_at = ?, executed = ?, steps = ? WHERE id = ?",
+    [nowIso(), JSON.stringify({ applied, changes, version, verification }), JSON.stringify(execSteps), run.id],
+  );
 
-  pushActivity(userId, "agent.executed", "project", project.id, { run: run.id, version, applied, regression });
-  pushNotification(userId, "agent_completed", regression
+  await pushActivity(userId, "agent.executed", "project", project.id, { run: run.id, version, applied, regression });
+  await pushNotification(userId, "agent_completed", regression
     ? "TEKA Agent finished — regression detected"
     : "TEKA Agent finished",
     regression

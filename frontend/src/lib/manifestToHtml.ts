@@ -12,6 +12,9 @@ export interface RenderOptions {
   mode?: RenderMode;
   selectedId?: string | null;
   showSelection?: boolean;
+  /** URL base prepended to internal page links ("/about" → "<linkBase>/about")
+   *  so multi-page sites stay navigable from preview/published URLs. */
+  linkBase?: string;
 }
 
 /* ─────────────────────────── Motion presets (Motion Lab parity) ─────────────────────────── */
@@ -59,10 +62,36 @@ function presetCss(preset: MotionPreset, params?: AnimParams): { keyframes: stri
 
 /* ─────────────────────────── theme css ─────────────────────────── */
 
+/* Persian families are self-hosted (jsDelivr) with font-display:swap — they are
+   not on Google Fonts, so a Google link would silently 404 and fall back. */
+const PERSIAN_FONT_PRELOAD: Record<string, string> = {
+  Estedad: "https://cdn.jsdelivr.net/gh/aminabedi68/Estedad@8.5/fonts/Estedad%5Bwght%5D.woff2",
+};
+
+const PERSIAN_FONT_FACES: Record<string, string> = {
+  Estedad: `@font-face{font-family:'Estedad';src:url('https://cdn.jsdelivr.net/gh/aminabedi68/Estedad@8.5/fonts/Estedad%5Bwght%5D.woff2') format('woff2');font-weight:100 900;font-display:swap;font-style:normal}`,
+  Shabnam: `@font-face{font-family:'Shabnam';src:url('https://cdn.jsdelivr.net/gh/rastikerdar/shabnam-font@v5.0.1/dist/Shabnam.woff2') format('woff2');font-weight:400;font-display:swap;font-style:normal}`,
+  Vazirmatn: `@font-face{font-family:'Vazirmatn';src:url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn-Regular.woff2') format('woff2');font-weight:400;font-display:swap;font-style:normal}
+@font-face{font-family:'Vazirmatn';src:url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn-Bold.woff2') format('woff2');font-weight:700;font-display:swap;font-style:normal}`,
+};
+
 function fontLink(theme: Theme): string {
-  const families = new Set<string>([theme.fonts.display, theme.fonts.body]);
-  const q = [...families].map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700;900`).join("&");
-  return `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?${q}&display=swap">`;
+  const families = [theme.fonts.display, theme.fonts.body];
+  const google = families.filter((f) => !PERSIAN_FONT_FACES[f]);
+  const faces = families
+    .filter((f, i) => PERSIAN_FONT_FACES[f] && families.indexOf(f) === i)
+    .map((f) => PERSIAN_FONT_FACES[f])
+    .join("\n");
+  const link = google.length
+    ? `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?${google.map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700;900`).join("&")}&display=swap">`
+    : "";
+  return `${link}${faces ? `<style>${faces}</style>` : ""}`;
+}
+
+/** Preload the display face only when it is a self-hosted Persian font. */
+function fontPreload(theme: Theme): string {
+  const url = PERSIAN_FONT_PRELOAD[theme.fonts.display];
+  return url ? `<link rel="preload" as="font" type="font/woff2" href="${url}" crossorigin>` : "";
 }
 
 function themeCss(theme: Theme): string {
@@ -74,7 +103,7 @@ function themeCss(theme: Theme): string {
   --card:${p.mode === "dark" ? p.surface : "#fff"};
 }
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:'${theme.fonts.body}',system-ui,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
+body{background:var(--bg);color:var(--text);font-family:'${theme.fonts.body}',system-ui,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
 h1,h2,h3,.tk-display{font-family:'${theme.fonts.display}',system-ui,sans-serif;line-height:1.15;letter-spacing:-0.01em}
 a{color:inherit;text-decoration:none}
 img{max-width:100%;display:block}
@@ -94,13 +123,73 @@ img{max-width:100%;display:block}
 .tk-g2{grid-template-columns:repeat(2,1fr)}.tk-g3{grid-template-columns:repeat(3,1fr)}.tk-g4{grid-template-columns:repeat(4,1fr)}
 @media(max-width:860px){.tk-g2,.tk-g3,.tk-g4{grid-template-columns:1fr}}
 .tk-center{text-align:center;display:flex;flex-direction:column;align-items:center;gap:18px}
+/* mobile-first: the nav collapses to brand + CTA, the hero breathes */
+.tk-nav-links{display:flex;gap:24px;align-items:center}
+@media(max-width:720px){
+  .tk-nav-links{display:none}
+  .tk-h1{font-size:clamp(30px,8.4vw,44px)}
+  .tk-h2{font-size:clamp(22px,6.4vw,32px)}
+  .wrap{padding:0 18px}
+  .tk-section{padding:var(--py,72px) 0}
+}
 .tk-muted{color:var(--muted)}
 [data-teka-anim]{opacity:0}
 [data-teka-anim].tk-in{animation-fill-mode:both;opacity:1}
 [data-teka-id]{position:relative}
 .tk-block-label{position:absolute;top:6px;inset-inline-start:6px;font:600 10px/1.6 ui-monospace,monospace;background:var(--accent);color:#fff;padding:2px 8px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .15s;z-index:9}
 html[dir="rtl"] .tk-block-label{inset-inline-start:auto;inset-inline-end:6px}
+/* ── Iran-native: floating actions ───────────────────────────── */
+.tk-fab{position:fixed;bottom:22px;z-index:60;display:inline-flex;align-items:center;gap:10px;padding:12px 18px;border-radius:999px;color:#fff;font-weight:600;font-size:14px;box-shadow:0 12px 32px -8px rgba(0,0,0,.45);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;text-decoration:none}
+.tk-fab:hover{transform:translateY(-2px) scale(1.03);box-shadow:0 18px 40px -10px rgba(0,0,0,.5)}
+.tk-fab svg{width:20px;height:20px;flex:none}
+.tk-fab-end{inset-inline-end:22px}
+.tk-fab-start{inset-inline-start:22px}
+@media(max-width:640px){.tk-fab{bottom:16px;padding:11px 15px;font-size:13px}.tk-fab-end{inset-inline-end:16px}.tk-fab-start{inset-inline-start:16px}}
+/* ── Iran-native: smart contact form ─────────────────────────── */
+.tk-form{display:grid;gap:12px}
+.tk-field{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius) * .7);padding:12px 14px;color:var(--text);font:inherit;transition:border-color .2s,box-shadow .2s}
+.tk-field:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.tk-field::placeholder{color:var(--muted)}
+.tk-note{font-size:12.5px;color:var(--muted);line-height:1.7}
+/* ── Iran-native: Enamad badge ───────────────────────────────── */
+.tk-enamad{display:inline-flex;align-items:center;gap:10px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.tk-enamad img{width:88px;height:auto}
+@media(prefers-reduced-motion:reduce){.tk-fab,.tk-fab:hover{transition:none;transform:none}}
 `;
+}
+
+/**
+ * Contact-form behaviour for generated sites. WhatsApp composes a wa.me deep
+ * link on the client (no server, no secret); Telegram posts to the TEKA contact
+ * endpoint, which holds the bot token encrypted server-side.
+ */
+function contactFormScript(): string {
+  return `<script>
+(function(){
+  function wire(form){
+    if(form.dataset.tkWired==='1')return;form.dataset.tkWired='1';
+    form.addEventListener('submit',function(e){
+      e.preventDefault();
+      var val=function(n){var el=form.querySelector('[data-f="'+n+'"]');return el?el.value.trim():'';};
+      var name=val('name'),phone=val('phone'),message=val('message');
+      var note=form.querySelector('[data-form-note]');
+      var text='سلام، '+name+' هستم.\n'+message+'\nشماره تماس: '+phone;
+      var channel=form.getAttribute('data-channel')||'none';
+      if(channel==='whatsapp'){
+        var num=form.getAttribute('data-phone')||'';
+        window.open('https://wa.me/'+num+'?text='+encodeURIComponent(text),'_blank','noopener');
+        if(note)note.hidden=false;
+      }else if(channel==='telegram'){
+        var id=form.getAttribute('data-channel-id')||'';
+        fetch('/api/v1/contact/'+encodeURIComponent(id)+'/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,phone:phone,message:message})})
+          .then(function(r){if(!r.ok)throw new Error('send failed');if(note)note.hidden=false;form.reset();})
+          .catch(function(){if(note){note.hidden=false;note.textContent='ارسال نشد — لطفاً مستقیم تماس بگیرید.';}});
+      }else if(note){note.hidden=false;}
+    });
+  }
+  document.querySelectorAll('form[data-channel]').forEach(wire);
+})();
+</script>`;
 }
 
 function interactiveCss(): string {
@@ -171,14 +260,22 @@ function esc(s: unknown): string {
 function items(b: Block) { return Array.isArray(b.props.items) ? b.props.items : []; }
 function tiers(b: Block) { return Array.isArray(b.props.tiers) ? b.props.tiers : []; }
 
-function renderNav(b: Block, theme: Theme): string {
+/** Rewrites an internal page path onto the serving base (preview / published). */
+function pageHref(href: unknown, linkBase: string | undefined): string {
+  const raw = String(href ?? "#");
+  if (!linkBase) return esc(raw);
+  if (raw === "#" || !raw.startsWith("/")) return esc(raw);
+  return esc(`${linkBase.replace(/\/+$/, "")}${raw}`);
+}
+
+function renderNav(b: Block, theme: Theme, opts?: RenderOptions): string {
   const links = Array.isArray(b.props.links) ? b.props.links : [];
   return `<header style="position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)">
 <div class="wrap" style="display:flex;align-items:center;justify-content:space-between;height:64px">
-  <a href="#" class="tk-display" style="font-weight:700;font-size:18px"><span style="color:var(--accent)">◆</span> ${esc(b.props.headline)}</a>
-  <nav style="display:flex;gap:24px;align-items:center" aria-label="Main">
-    ${links.map((l) => `<a href="${esc(l.href)}" class="tk-muted" style="font-size:14px;font-weight:500">${esc(l.label)}</a>`).join("")}
-    ${b.props.cta ? `<a href="#" class="tk-btn tk-primary" style="padding:9px 18px;font-size:14px">${esc(b.props.cta)}</a>` : ""}
+  <a href="${pageHref("#", opts?.linkBase)}" class="tk-display" style="font-weight:700;font-size:18px"><span style="color:var(--accent)">◆</span> ${esc(b.props.headline)}</a>
+  <nav class="tk-nav-links" aria-label="Main">
+    ${links.map((l) => `<a href="${pageHref(l.href, opts?.linkBase)}" class="tk-muted" style="font-size:14px;font-weight:500">${esc(l.label)}</a>`).join("")}
+    ${b.props.cta ? `<a href="${pageHref("#", opts?.linkBase)}" class="tk-btn tk-primary" style="padding:9px 18px;font-size:14px">${esc(b.props.cta)}</a>` : ""}
   </nav>
 </div></header>`;
 }
@@ -305,28 +402,158 @@ function renderVideo(b: Block): string {
 </div></section>`;
 }
 
-function renderFooter(b: Block): string {
+function renderFooter(b: Block, theme: Theme, opts?: RenderOptions): string {
   const links = Array.isArray(b.props.links) ? b.props.links : [];
   return `<footer style="padding:40px 0;border-top:1px solid var(--line);background:var(--surface)">
 <div class="wrap" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
   <span class="tk-display" style="font-weight:700"><span style="color:var(--accent)">◆</span> ${esc(b.props.headline)}</span>
-  <nav style="display:flex;gap:20px">${links.map((l) => `<a href="${esc(l.href)}" class="tk-muted" style="font-size:13.5px">${esc(l.label)}</a>`).join("")}</nav>
+  <nav style="display:flex;gap:20px">${links.map((l) => `<a href="${pageHref(l.href, opts?.linkBase)}" class="tk-muted" style="font-size:13.5px">${esc(l.label)}</a>`).join("")}</nav>
   <span class="tk-muted" style="font-size:13px" data-teka-text="subline">${esc(b.props.subline)}</span>
 </div></footer>`;
 }
 
-const RENDERERS: Record<Block["type"], (b: Block, t: Theme) => string> = {
+
+/* ─────────────────────────── Iran-native blocks ─────────────────────────── */
+
+const WHATSAPP_ICON = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.5 14.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.4-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.22 3.08.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.7.63.71.23 1.36.2 1.87.12.57-.08 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35M12.05 21.5h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.86 9.86 0 0 1-1.51-5.26c0-5.45 4.44-9.88 9.9-9.88 2.64 0 5.12 1.03 6.99 2.9a9.82 9.82 0 0 1 2.89 6.99c0 5.45-4.44 9.88-9.89 9.88m8.42-18.3A11.82 11.82 0 0 0 12.05 0C5.5 0 .16 5.33.15 11.89c0 2.1.55 4.14 1.59 5.95L.05 24l6.3-1.65a11.88 11.88 0 0 0 5.68 1.45h.01c6.55 0 11.89-5.33 11.9-11.89 0-3.18-1.24-6.16-3.48-8.41"/></svg>`;
+const TELEGRAM_ICON = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.94 3.15 1.53 11.02c-1.14.46-1.13 1.1-.21 1.38l5.24 1.64 2.03 6.22c.25.68.13.95.84.95.55 0 .79-.25 1.1-.55l2.64-2.57 5.49 4.06c1.01.56 1.74.27 1.99-.94l3.61-17.02c.37-1.48-.57-2.15-1.53-1.72"/></svg>`;
+
+/** Normalizes an Iranian phone number into the international form wa.me needs. */
+function waNumber(raw: unknown): string {
+  const digits = String(raw ?? "").replace(/[^0-9]/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0098")) return digits.slice(2);
+  if (digits.startsWith("98")) return digits;
+  if (digits.startsWith("0")) return `98${digits.slice(1)}`;
+  if (digits.startsWith("9")) return `98${digits}`;
+  return digits;
+}
+
+function waLink(phone: unknown, message: unknown): string {
+  const number = waNumber(phone);
+  const text = encodeURIComponent(String(message ?? "").slice(0, 500));
+  return number ? `https://wa.me/${number}?text=${text}` : `https://wa.me/?text=${text}`;
+}
+
+function tgLink(username: unknown, phone: unknown, message: unknown): string {
+  const user = String(username ?? "").replace(/^@/, "").trim();
+  const text = encodeURIComponent(String(message ?? "").slice(0, 500));
+  if (user) return `https://t.me/${encodeURIComponent(user)}?text=${text}`;
+  const number = waNumber(phone);
+  if (number) return `https://t.me/+${number}`;
+  return "https://t.me/";
+}
+
+/**
+ * Floating actions. On the published site the button is `position:fixed` and
+ * floats over the page; inside the editor canvas a viewport-fixed element is
+ * both hard to select and composited oddly inside the scaled iframe, so the
+ * editor renders the same button inline (still fully editable) with a note
+ * that it floats on the real site.
+ */
+function renderFloating(b: Block, kind: "whatsapp" | "telegram", opts?: RenderOptions): string {
+  const endSide = b.props.position !== "bottom-left"; // default: bottom-right (inset-inline-end)
+  const color = String(b.props.color ?? (kind === "whatsapp" ? "#25D366" : "#0088CC"));
+  const href = kind === "whatsapp"
+    ? waLink(b.props.phone, b.props.message)
+    : tgLink(b.props.username, b.props.phone, b.props.message);
+  const label = String(b.props.cta ?? (kind === "whatsapp" ? "Chat on WhatsApp" : "Message on Telegram"));
+  const icon = kind === "whatsapp" ? WHATSAPP_ICON : TELEGRAM_ICON;
+  const button = `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="tk-fab ${endSide ? "tk-fab-end" : "tk-fab-start"}" style="background:${esc(color)}" aria-label="${esc(label)}">${icon}<span data-teka-text="cta">${esc(label)}</span></a>`;
+
+  if (opts?.mode === "interactive") {
+    return `<div class="wrap" style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:18px 0">
+      <span class="tk-fab" style="position:static;background:${esc(color)}">${icon}<span data-teka-text="cta">${esc(label)}</span></span>
+      <span class="tk-note">این دکمه در سایت نهایی ثابت و شناور است (${endSide ? "پایین راست" : "پایین چپ"}).</span>
+    </div>`;
+  }
+  return button;
+}
+
+function renderWhatsapp(b: Block, _t: Theme, opts?: RenderOptions): string {
+  return renderFloating(b, "whatsapp", opts);
+}
+
+function renderTelegram(b: Block, _t: Theme, opts?: RenderOptions): string {
+  return renderFloating(b, "telegram", opts);
+}
+
+/**
+ * Smart contact form. Delivery channels:
+ *  - whatsapp → a prefilled wa.me deep link (no server, no secret);
+ *  - telegram → POST /api/v1/contact/:channelId/submit (the bot token lives
+ *    encrypted on the server and never reaches the page);
+ *  - none → the form still validates and shows the site's phone number.
+ */
+function renderContactForm(b: Block): string {
+  const channel = b.props.channel === "telegram" ? "telegram" : b.props.channel === "none" ? "none" : "whatsapp";
+  const phone = String(b.props.phone ?? "");
+  const channelId = String(b.props.channelId ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  const submitLabel = String(b.props.submitLabel ?? "Send message");
+  const success = String(b.props.successMessage ?? "Your message was sent.");
+  const action = channel === "whatsapp"
+    ? `data-channel="whatsapp" data-phone="${esc(waNumber(phone))}"`
+    : channel === "telegram"
+      ? `data-channel="telegram" data-channel-id="${esc(channelId)}"`
+      : `data-channel="none"`;
+
+  return `<section class="tk-section"><div class="wrap tk-grid tk-g2" style="align-items:center">
+  <div>
+    <h2 class="tk-h2 tk-display" data-teka-text="headline">${esc(b.props.headline)}</h2>
+    ${b.props.subline ? `<p class="tk-sub tk-muted" data-teka-text="subline" style="margin-top:12px">${esc(b.props.subline)}</p>` : ""}
+    ${channel === "none" && phone ? `<p class="tk-note">برای تماس مستقیم: <span dir="ltr">${esc(phone)}</span></p>` : ""}
+  </div>
+  <form class="tk-card tk-form" ${action} onsubmit="return false">
+    <input class="tk-field" name="name" data-f="name" placeholder="${esc(b.props.namePlaceholder ?? "Full name")}" required />
+    <input class="tk-field" name="phone" data-f="phone" inputmode="tel" placeholder="${esc(b.props.phonePlaceholder ?? "Phone number")}" required />
+    <textarea class="tk-field" name="message" data-f="message" rows="4" placeholder="${esc(b.props.messagePlaceholder ?? "Your message…")}" required></textarea>
+    <button class="tk-btn tk-primary" type="submit" data-teka-text="submitLabel" style="justify-content:center">${esc(submitLabel)}</button>
+    <p class="tk-note" data-form-note hidden>${esc(success)}</p>
+  </form>
+</div></section>`;
+}
+
+/**
+ * Enamad trust badge. The official snippet is a <script>, which must NEVER run
+ * inside the editor iframe (same-origin as the app session). We therefore accept
+ * the snippet, extract only its image/link URLs, and render a plain anchor.
+ */
+function renderEnamad(b: Block): string {
+  const script = String(b.props.script ?? "");
+  const imgFromScript = script.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1] ?? "";
+  const image = String(b.props.imageUrl ?? "") || imgFromScript;
+  const code = String(b.props.code ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  const href = image
+    ? (script.match(/<a[^>]+href=["']([^"']+)["']/i)?.[1] ?? "https://trustseal.enamad.ir/")
+    : "https://trustseal.enamad.ir/";
+  const alt = String(b.props.headline ?? "نماد اعتماد الکترونیکی");
+
+  const badge = image
+    ? `<img src="${esc(image)}" alt="${esc(alt)}" loading="lazy" />`
+    : `<span style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px" class="tk-muted">
+         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3z"/><path d="M9.5 12.2l1.8 1.8 3.4-3.6"/></svg>
+         <span>${esc(alt)}<br /><span style="font-size:11px;opacity:.7">تصویر یا اسکریپت نشان را از اینماد بگیرید</span></span>
+       </span>`;
+  return `<div class="wrap" style="display:flex;justify-content:center;padding:12px 0">
+  <a class="tk-enamad" href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(alt)}"${code ? ` data-enamad="${esc(code)}"` : ""}>
+    ${badge}
+  </a>
+</div>`;
+}
+
+const RENDERERS: Record<Block["type"], (b: Block, t: Theme, o?: RenderOptions) => string> = {
   nav: renderNav, hero: renderHero, logos: renderLogos, features: renderFeatures, stats: renderStats,
   testimonials: renderTestimonials, cta: renderCta, about: renderAbout, gallery: renderGallery,
   pricing: renderPricing, faq: renderFaq, team: renderTeam, bloglist: renderBlog, contact: renderContact,
   video: renderVideo, footer: renderFooter,
+  whatsapp: renderWhatsapp, telegram: renderTelegram, contactForm: renderContactForm, enamad: renderEnamad,
 };
 
 /* ─────────────────────────── page + document assembly ─────────────────────────── */
 
 function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssAcc: string[]): string {
   const renderer = RENDERERS[b.type] ?? renderCta;
-  const inner = renderer(b, theme);
+  const inner = renderer(b, theme, opts);
   const styleAttr = b.styles.paddingY ? ` style="--py:${b.styles.paddingY}px"` : "";
 
   if (b.animation) {
@@ -354,7 +581,7 @@ function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssA
 }
 
 export function renderPage(page: Page, manifest: Manifest, options: RenderOptions = {}): string {
-  const opts: Required<RenderOptions> = { mode: "interactive", selectedId: null, showSelection: true, ...options };
+  const opts: Required<RenderOptions> = { mode: "interactive", selectedId: null, showSelection: true, linkBase: "", ...options };
   const css: string[] = [];
   const body = page.blocks.map((b) => renderBlock(b, manifest.theme, opts, css)).join("\n");
   const isInteractive = opts.mode === "interactive";
@@ -367,7 +594,7 @@ export function renderPage(page: Page, manifest: Manifest, options: RenderOption
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(page.name)}</title>
-${fontLink(manifest.theme)}
+${fontPreload(manifest.theme)}${fontLink(manifest.theme)}
 <style>
 ${themeCss(manifest.theme)}
 ${isInteractive ? interactiveCss() : ""}
@@ -378,6 +605,7 @@ ${css.join("\n")}
 <body>
 ${body}
 ${isInteractive ? bridgeScript() : ""}
+${page.blocks.some((b) => b.type === "contactForm") ? contactFormScript() : ""}
 </body>
 </html>`;
 }

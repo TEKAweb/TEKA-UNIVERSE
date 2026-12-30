@@ -32,6 +32,7 @@
  */
 
 import { db } from "./db.js";
+import { acquireOrRenewLease } from "./leases.js";
 import { nowIso } from "./util.js";
 
 const REQUEST_TIMEOUT_MS = 12_000;
@@ -95,20 +96,21 @@ function mirrorSet() {
   return names.filter((n) => MIRRORS[n]);
 }
 
-function watermark(table) {
-  const row = db.prepare("SELECT watermark FROM external_db_watermarks WHERE table_name = ?").get(table);
+async function watermark(table) {
+  const row = await db.get("SELECT watermark FROM external_db_watermarks WHERE table_name = ?", [table]);
   return row?.watermark ?? "";
 }
 
-function saveWatermark(table, value, rows) {
-  db.prepare(
+async function saveWatermark(table, value, rows) {
+  await db.run(
     `INSERT INTO external_db_watermarks (table_name, watermark, synced_rows, updated_at)
      VALUES (?, ?, ?, ?)
      ON CONFLICT (table_name) DO UPDATE SET
        watermark = excluded.watermark,
-       synced_rows = synced_rows + excluded.synced_rows,
+       synced_rows = external_db_watermarks.synced_rows + excluded.synced_rows,
        updated_at = excluded.updated_at`,
-  ).run(table, value, rows, nowIso());
+    [table, value, rows, nowIso()],
+  );
 }
 
 async function postgrestUpsert(table, payload) {
@@ -155,7 +157,7 @@ async function postgrestGet(table, query) {
   }
 }
 
-function selectBatch(table, cfg, wm) {
+async function selectBatch(table, cfg, wm) {
   const cols = cfg.columns.join(", ");
   const conditions = [];
   const args = [];
@@ -168,9 +170,10 @@ function selectBatch(table, cfg, wm) {
   }
   if (cfg.always && wm) conditions.push(`(${cfg.always})`);
   const where = conditions.length ? `WHERE ${conditions.join(" OR ")}` : "";
-  return db.prepare(
+  return db.all(
     `SELECT ${cols} FROM ${table} ${where} ORDER BY ${cfg.cursor} ASC LIMIT ${BATCH_SIZE}`,
-  ).all(...args);
+    args,
+  );
 }
 
 /** One incremental sync pass over every mirrored table. Honest per-table result. */
@@ -186,12 +189,13 @@ export async function syncExternalDb({ manual = false } = {}) {
     let rows = 0;
     try {
       for (let batch = 0; batch < MAX_BATCHES_PER_TABLE; batch++) {
-        const payload = selectBatch(table, cfg, watermark(table));
+        const payload = await selectBatch(table, cfg, await watermark(table));
         if (!payload.length) break;
         await postgrestUpsert(table, payload);
         rows += payload.length;
-        const maxCursor = payload.reduce((m, r) => (r[cfg.cursor] > m ? r[cfg.cursor] : m), watermark(table) || "");
-        saveWatermark(table, maxCursor, payload.length);
+        const currentWm = await watermark(table);
+        const maxCursor = payload.reduce((m, r) => (r[cfg.cursor] > m ? r[cfg.cursor] : m), currentWm || "");
+        await saveWatermark(table, maxCursor, payload.length);
         if (payload.length < BATCH_SIZE) break;
       }
       tables[table] = { ok: true, rows };
@@ -240,12 +244,10 @@ function hostOf(url) {
   try { return new URL(url).host; } catch { return "(unparseable URL)" }
 }
 
-export function externalDbStatus() {
+export async function externalDbStatus() {
   const configured = isExternalDbConfigured();
-  const marks = Object.fromEntries(
-    db.prepare("SELECT table_name, watermark, synced_rows, updated_at FROM external_db_watermarks").all()
-      .map((m) => [m.table_name, { watermark: m.watermark, synced_rows: m.synced_rows, updated_at: m.updated_at }]),
-  );
+  const marks = (await db.all("SELECT table_name, watermark, synced_rows, updated_at FROM external_db_watermarks"))
+    .map((m) => [m.table_name, { watermark: m.watermark, synced_rows: m.synced_rows, updated_at: m.updated_at }]);
   return {
     configured,
     provider: "postgrest_compatible",
@@ -253,23 +255,30 @@ export function externalDbStatus() {
     mirrored_tables: mirrorSet(),
     interval_seconds: Math.max(30, Number(process.env.EXTERNAL_DB_SYNC_SECONDS) || 60),
     ...configured ? { last_sync_at: lastStatus.last_sync_at, last_result: lastStatus.last_result, last_error: lastStatus.last_error, consecutive_failures: lastStatus.consecutive_failures } : {},
-    watermarks: marks,
+    watermarks: Object.fromEntries(marks),
     checked_at: nowIso(),
   };
 }
 
 let timer = null;
 
-/** Starts the periodic sync (60s default). Guarded so HMR/tests can re-call safely. */
+/** Starts the periodic sync (60s default). A system lease guarantees a single
+ *  scheduler across scaled-out instances — the other instances' ticks are
+ *  cheap no-ops instead of duplicate schedulers hammering the mirror. */
 export function startExternalDbScheduler() {
   if (!isExternalDbConfigured()) return false;
   if (timer) return true;
   const interval = Math.max(30, Number(process.env.EXTERNAL_DB_SYNC_SECONDS) || 60) * 1000;
   timer = setInterval(() => {
-    syncExternalDb().catch((err) => {
-      lastStatus = { ...lastStatus, last_error: String(err.message ?? err), consecutive_failures: lastStatus.consecutive_failures + 1 };
-      console.error("[teka] external db sync failed:", err.message);
-    });
+    acquireOrRenewLease("external-db-sync", interval * 1.5)
+      .then((leader) => {
+        if (!leader) return; // another instance leads this tick
+        return syncExternalDb().catch((err) => {
+          lastStatus = { ...lastStatus, last_error: String(err.message ?? err), consecutive_failures: lastStatus.consecutive_failures + 1 };
+          console.error("[teka] external db sync failed:", err.message);
+        });
+      })
+      .catch((err) => console.error("[teka] external db scheduler:", err.message));
   }, interval);
   timer.unref();
   return true;

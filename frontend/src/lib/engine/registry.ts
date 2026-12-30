@@ -51,7 +51,27 @@ export const FONT_PAIRS: Record<string, { display: string; body: string }> = {
   "bold-brutal": { display: "Archivo Black", body: "Space Grotesk" },
   humanist: { display: "Sora", body: "Inter" },
   persian: { display: "Vazirmatn", body: "Vazirmatn" },
+  /* v4 · Persian display pairings (free fonts, loaded with font-display:swap) */
+  estedad: { display: "Estedad", body: "Vazirmatn" },
+  shabnam: { display: "Shabnam", body: "Shabnam" },
+  vazir: { display: "Vazirmatn", body: "Vazirmatn" },
 };
+
+/** Families that ship as self-hosted @font-face rules instead of Google Fonts. */
+export const SELF_HOSTED_FONTS = new Set(["Estedad", "Shabnam", "Vazirmatn"]);
+
+/** Every family a user can pick for a generated site, with a live sample. */
+export const FONT_CHOICES: { key: string; label: string; display: string; body: string; persian: boolean }[] = [
+  { key: "estedad", label: "استعداد + وزیرمتن", display: "Estedad", body: "Vazirmatn", persian: true },
+  { key: "vazir", label: "وزیرمتن", display: "Vazirmatn", body: "Vazirmatn", persian: true },
+  { key: "shabnam", label: "شبنم", display: "Shabnam", body: "Shabnam", persian: true },
+  { key: "space-modern", label: "Space Grotesk", display: "Space Grotesk", body: "Inter", persian: false },
+  { key: "editorial", label: "Playfair Display", display: "Playfair Display", body: "Source Sans 3", persian: false },
+  { key: "mono-tech", label: "JetBrains Mono", display: "JetBrains Mono", body: "Inter", persian: false },
+  { key: "classic-lux", label: "Cormorant", display: "Cormorant Garamond", body: "Jost", persian: false },
+  { key: "bold-brutal", label: "Archivo Black", display: "Archivo Black", body: "Space Grotesk", persian: false },
+  { key: "humanist", label: "Sora", display: "Sora", body: "Inter", persian: false },
+];
 
 export const STYLE_TO_PALETTE: Record<StyleDirection, string[]> = {
   minimal: ["porcelain", "ivory"], luxury: ["noir", "ivory"], editorial: ["ivory", "porcelain"],

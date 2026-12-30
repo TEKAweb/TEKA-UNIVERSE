@@ -77,3 +77,16 @@ Discipline: every phase has explicit gates. Status is honest — nothing is mark
 - UI states: loading skeleton, error with retry, empty state — all reachable, no dead buttons.
 - Unit or feature test proving the acceptance criterion.
 - Docs updated; roadmap status flipped only when CI proves it.
+
+## Status update — production hardening branch (v3)
+
+Shipped on `repair/production-hardening`:
+- PostgreSQL as the authoritative production database (dual-engine store, versioned additive migrations, SQLite→PG migration tooling).
+- Durable queue: leases, heartbeats, expired-lease reaper, bounded retries with backoff, dead-letter with exactly-once refunds, durable expiring screenshot references.
+- Credit ledger idempotency keys + reservations + reconciliation endpoints.
+- Real multi-page preview and publishing (per-page routes, honest 404s, version isolation, rollback, unpublish).
+- Observability: request correlation IDs, structured logs, health/readiness/queue endpoints, graceful shutdown.
+- Deterministic generation eval suite (`npm run eval`) as a CI regression gate + cross-page navigation for generated multi-page sites.
+- Frontend route-level code splitting (initial JS 625 KB → 329 KB) and route-level error boundaries.
+
+Still open (unchanged, honest): payments integration (501 until real provider), custom domains (501 until DNS verification), full-stack app generation beyond static sites, LLM-backed eval runs (requires provider credentials), Playwright browser E2E (the HTTP suite covers the workflows; browser automation is the next test investment).

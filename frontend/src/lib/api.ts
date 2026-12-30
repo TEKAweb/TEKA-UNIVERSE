@@ -9,6 +9,7 @@ import type {
   Paginated, Plan, ProjectCard, ProjectFull, ProjectVersion, StatsPayload, User, Wallet, ApiErrorShape,
   AiEditResult, AgentRun, CriticApplyResult, CriticReport, PublishRecord, PublishResult,
   MarketplaceTemplate, StarGate, StarVerifyResult,
+  CreditPackage, Payment, PaymentCreated, PaymentGateway, ContactChannel,
   AdminGrantResult, AdminLoginRow, AdminOverview, AdminPurchasesPage, AdminStats, AdminUserDetail, AdminUsersPage,
   ExternalDbStatus, ExternalDbSyncResult, ExternalDbTestResult,
 } from "./types";
@@ -123,6 +124,35 @@ export const api = {
   async changePlan(): Promise<never> {
     // honest endpoint: backend returns 501 until payment integration
     return request("/me/subscription", { method: "POST", body: JSON.stringify({ plan_code: "pro" }) }, 10000);
+  },
+
+  /* ── Iranian payments (ZarinPal) ─────────────────────────────────────
+     The browser never sends an amount: it picks a package and receives a
+     gateway URL. Verification happens server-side on the callback. */
+  async paymentPackages(): Promise<{ data: CreditPackage[]; gateway: PaymentGateway }> {
+    return request<{ data: CreditPackage[]; gateway: PaymentGateway }>("/payments/packages");
+  },
+  async createPayment(input: { packageId?: string; planId?: string }): Promise<PaymentCreated> {
+    return request<PaymentCreated>("/payments/create", { method: "POST", body: JSON.stringify(input) }, 20000);
+  },
+  async payment(id: string): Promise<Payment> {
+    return request<Payment>(`/payments/${encodeURIComponent(id)}`);
+  },
+  async payments(): Promise<Payment[]> {
+    const r = await request<{ data: Payment[] }>("/payments");
+    return r.data;
+  },
+
+  /* ── contact channels (Telegram bot token stored encrypted server-side) ── */
+  async contactChannels(): Promise<ContactChannel[]> {
+    const r = await request<{ data: ContactChannel[] }>("/contact");
+    return r.data;
+  },
+  async createContactChannel(input: { kind: "telegram"; chatId: string; botToken: string; label?: string; projectId?: string | null }): Promise<ContactChannel> {
+    return request<ContactChannel>("/contact", { method: "POST", body: JSON.stringify(input) }, 15000);
+  },
+  async deleteContactChannel(id: string): Promise<void> {
+    await request(`/contact/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   /* GitHub Star Gate — free plan unlocks once the repository star is verified */
@@ -263,8 +293,9 @@ export const api = {
   },
 
   /* Marketplace — curated engine-generated templates (spec §11) */
-  async marketplaceTemplates(): Promise<MarketplaceTemplate[]> {
-    const r = await request<{ data: MarketplaceTemplate[]; payments_status: string }>("/marketplace/templates", {}, 10000);
+  async marketplaceTemplates(lang?: string): Promise<MarketplaceTemplate[]> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+    const r = await request<{ data: MarketplaceTemplate[]; payments_status: string }>(`/marketplace/templates${qs}`, {}, 10000);
     return r.data;
   },
   async installTemplate(templateId: string, name?: string): Promise<ProjectFull> {

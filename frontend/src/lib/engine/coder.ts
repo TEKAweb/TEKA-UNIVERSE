@@ -233,6 +233,10 @@ function blockRole(b: Block, fa: boolean): string {
     contact: ["فرم و اطلاعات تماس", "contact form and details"],
     video: ["بلوک ویدیو با دکمه پخش", "video feature with play action"],
     footer: ["پاورقی با لینک‌ها و کپی‌رایت", "footer links and copyright"],
+    whatsapp: ["دکمه شناور واتساپ برای سفارش و پیام", "floating WhatsApp action"],
+    telegram: ["دکمه شناور تلگرام", "floating Telegram action"],
+    contactForm: ["فرم هوشمند تماس با ارسال به واتساپ یا تلگرام", "smart contact form routed to WhatsApp or Telegram"],
+    enamad: ["نشان اعتماد الکترونیکی (اینماد)", "Enamad trust badge"],
   };
   const [faText, enText] = roles[b.type];
   const base = fa ? faText : enText;

@@ -1,18 +1,23 @@
 import { useState, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowLeft, Bot, CloudUpload, Code2, Download, GitCompare, History, Monitor, Pencil, Play, Redo2,
-  Save, Smartphone, Sparkles, Tablet, Undo2,
+  ArrowLeft, Bot, Check, CloudUpload, Code2, Download, GitCompare, History, Monitor, Pencil, Play, Redo2,
+  Rows2, Rows3, Rows4, Save, Smartphone, Sparkles, Tablet, Undo2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { ProjectVersion } from "@/lib/types";
 import { exportHtml } from "@/lib/manifestToHtml";
 import { useEditor, type DeviceKind } from "@/stores/editor";
+import { useUi } from "@/stores/ui";
 import { toast } from "@/stores/toast";
+import { useMotion } from "@/design-system/motion";
+import type { Density } from "@/design-system/themes";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Input";
 import { Badge, Skeleton, Tooltip } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/Modal";
+import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { download, cn, relativeTime } from "@/lib/utils";
 import { VersionDiffModal } from "./VersionDiffModal";
 import { PublishDialog } from "./PublishDialog";
@@ -37,8 +42,23 @@ const DEVICES: { kind: DeviceKind; label: string; Icon: typeof Monitor }[] = [
   { kind: "mobile", label: "Mobile", Icon: Smartphone },
 ];
 
+const DENSITIES: { value: Density; label: string; hint: string; Icon: typeof Rows3 }[] = [
+  { value: "compact", label: "Compact", hint: "More on screen", Icon: Rows2 },
+  { value: "comfortable", label: "Comfortable", hint: "Balanced spacing", Icon: Rows3 },
+  { value: "spacious", label: "Spacious", hint: "Room to breathe", Icon: Rows4 },
+];
+
+/** Applies a density and mirrors it to the account so it follows the user. */
+function applyDensity(density: Density): void {
+  useUi.getState().setUiPrefs({ density });
+  api.updateProfile({ ui_prefs: { density } }).catch(() => {
+    toast("info", "Density applied locally", "It will sync to your account when the server answers.");
+  });
+}
+
 export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, onToggleCopilot, aiOpen, onToggleAi, onLog, saving, onSave }: TopBarProps) {
   const navigate = useNavigate();
+  const motionKit = useMotion();
   const projectId = useEditor((s) => s.projectId);
   const projectName = useEditor((s) => s.projectName);
   const manifest = useEditor((s) => s.manifest);
@@ -48,6 +68,8 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
   const device = useEditor((s) => s.device);
   const zoom = useEditor((s) => s.zoom);
   const lastSavedAt = useEditor((s) => s.lastSavedAt);
+  const density = useUi((s) => s.uiPrefs.density ?? "comfortable");
+  const DensityIcon = DENSITIES.find((d) => d.value === density)?.Icon ?? Rows3;
 
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(projectName);
@@ -118,7 +140,7 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
   };
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface/60 px-3">
+    <header className="tk-chrome tk-chrome-inset tk-hairline-glow relative z-20 flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
       {/* left: navigation, identity, dirty state */}
       <div className="flex min-w-0 items-center gap-2">
         <Button variant="ghost" size="icon" onClick={() => navigate("/app")} aria-label="Back to dashboard">
@@ -151,16 +173,39 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
             </Button>
           </span>
         )}
-        <span
-          className={cn("size-2 rounded-full", dirty ? "animate-pulse bg-warning" : "bg-success")}
-          title={dirty ? "Unsaved changes" : "All changes saved"}
-        />
+
+        {/* save state — one glance, no decoding of a bare dot */}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.span
+            key={saving ? "saving" : dirty ? "dirty" : "clean"}
+            initial={motionKit.still ? false : { opacity: 0, y: -5, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 5, scale: 0.96 }}
+            transition={{ duration: motionKit.duration }}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-2xs font-medium",
+              saving
+                ? "border-cyber/30 bg-cyber/10 text-cyber-soft"
+                : dirty
+                  ? "border-warning/30 bg-warning/10 text-warning"
+                  : "border-success/25 bg-success/10 text-success",
+            )}
+            role="status"
+          >
+            {saving ? (
+              <span className="size-1.5 animate-pulse rounded-full bg-cyber" />
+            ) : (
+              <span className={cn("size-1.5 rounded-full", dirty ? "animate-pulse bg-warning" : "bg-success")} />
+            )}
+            {saving ? "Saving" : dirty ? "Unsaved" : "Saved"}
+          </motion.span>
+        </AnimatePresence>
         {lastSavedAt ? <span className="hidden text-2xs text-ink-muted xl:inline">saved {relativeTime(lastSavedAt)}</span> : null}
       </div>
 
       {/* center: device switcher + zoom */}
       <div className="mx-auto flex items-center gap-2">
-        <div className="flex items-center rounded-lg border border-line bg-surface-2/60 p-0.5" role="group" aria-label="Preview device">
+        <div className="tk-segment flex items-center rounded-lg p-0.5" role="group" aria-label="Preview device">
           {DEVICES.map(({ kind, label, Icon }) => (
             <button
               key={kind}
@@ -169,11 +214,18 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
               aria-label={label}
               aria-pressed={device === kind}
               className={cn(
-                "grid size-8 place-items-center rounded-md transition-colors",
-                device === kind ? "bg-surface text-ink shadow-e1" : "text-ink-muted hover:text-ink",
+                "relative grid size-8 place-items-center rounded-md transition-colors",
+                device === kind ? "text-ink" : "text-ink-muted hover:text-ink",
               )}
             >
-              <Icon className="size-4" />
+              {device === kind ? (
+                <motion.span
+                  layoutId="tk-device-pill"
+                  className="absolute inset-0 rounded-md bg-surface shadow-e1"
+                  transition={motionKit.spring}
+                />
+              ) : null}
+              <Icon className="relative z-10 size-4" />
             </button>
           ))}
         </div>
@@ -187,6 +239,19 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
             <option key={z} value={String(z)}>{Math.round(z * 100)}%</option>
           ))}
         </Select>
+        <DropdownMenu
+          align="end"
+          trigger={({ toggle }) => (
+            <Button variant="ghost" size="icon" className="size-8" onClick={toggle} aria-label={`Layout density: ${density}`}>
+              <DensityIcon className="size-4" />
+            </Button>
+          )}
+          items={DENSITIES.map((d) => ({
+            label: `${d.label} — ${d.hint}`,
+            icon: d.value === density ? <Check className="size-3.5 text-violet-soft" /> : <d.Icon className="size-3.5" />,
+            onSelect: () => applyDensity(d.value),
+          }))}
+        />
       </div>
 
       {/* right: history, actions */}

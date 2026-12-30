@@ -1,3 +1,4 @@
+import { childDbEnv } from "./db-scope.mjs"; // unique PG schema per file + per spawned child (no-op on SQLite)
 /**
  * TEKA UNIVERSE — platform feature tests: durable queue recovery, shared rate
  * limiter, hardened preview CSP, AI edit, design critic, TEKA Agent, TEKA Cloud
@@ -19,7 +20,7 @@ process.env.TEKA_DATA_DIR = mkdtempSync(join(tmpdir(), "teka-features-"));
  * reachable (CI has no gateway; sandboxes might) */
 process.env.TEKA_LOCAL_ONLY = "1";
 
-const { db, createAccount, grantCredits } = await import("../src/db.js");
+const { db, createAccount, grantCredits, initDb } = await import("../src/db.js");
 const { recoverOrphans } = await import("../src/queue.js");
 const { critiqueManifest, applyCriticFixes } = await import("../src/intelligence.js");
 const { runAiEdit } = await import("../src/ai/edit.js");
@@ -35,16 +36,17 @@ const { providerConfig, withProviderTimeout } = await import("../src/ai/provider
 let userId;
 let projectId;
 
-before(() => {
-  userId = createAccount({ name: "Feature Tester", email: "features@test.teka", passwordHash: "x" });
-  grantCredits(userId, 1000, "test_topup", null);
+before(async () => {
+  await initDb();
+  userId = await createAccount({ name: "Feature Tester", email: "features@test.teka", passwordHash: "x" });
+  await grantCredits(userId, 1000, "test_topup", null);
   projectId = newId("pr");
-  db.prepare(
+  await db.run(
     `INSERT INTO projects (id, user_id, name, slug, category, status, tech_stack, manifest, preview_token, created_at, updated_at)
      VALUES (?, ?, 'Feature Lab', 'feature-lab', 'website', 'draft', '{}', ?, ?, ?, ?)`,
-  ).run(projectId, userId, JSON.stringify(minimalManifest({ bad: true })), newToken(), nowIso(), nowIso());
-  db.prepare("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, 1, 'seed', ?, ?)")
-    .run(projectId, db.prepare("SELECT manifest FROM projects WHERE id = ?").get(projectId).manifest, nowIso());
+    [projectId, userId, JSON.stringify(minimalManifest({ bad: true })), newToken(), nowIso(), nowIso()],
+  );
+  await db.run("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, 1, 'seed', ?, ?)", [projectId, (await db.get("SELECT manifest FROM projects WHERE id = ?", [projectId])).manifest, nowIso()]);
 });
 
 function minimalManifest({ bad = false } = {}) {
@@ -76,52 +78,57 @@ function minimalManifest({ bad = false } = {}) {
 /* ─────────────────────────── durable queue ─────────────────────────── */
 
 describe("durable queue recovery", () => {
-  test("an orphaned running run is closed honestly with an exact refund", () => {
+  test("an orphaned running run is closed honestly with an exact refund", async () => {
     const runId = newId("gr");
-    db.prepare(
+    await db.run(
       `INSERT INTO generation_runs (id, user_id, mode, prompt, language, status, stages, credits_spent, created_at)
        VALUES (?, ?, 'prompt_to_website', 'orphan test', 'en', 'running', '[]', 25, ?)`,
-    ).run(runId, userId, nowIso());
-    const before = db.prepare("SELECT balance FROM wallets WHERE user_id = ?").get(userId).balance;
+      [runId, userId, nowIso()],
+    );
+    const before = (await db.get("SELECT balance FROM wallets WHERE user_id = ?", [userId])).balance;
 
-    const recovered = recoverOrphans();
-    assert.ok(recovered >= 1);
+    const recovered = await recoverOrphans();
+    assert.ok(recovered.legacy >= 1);
 
-    const row = db.prepare("SELECT * FROM generation_runs WHERE id = ?").get(runId);
+    const row = await db.get("SELECT * FROM generation_runs WHERE id = ?", [runId]);
     assert.equal(row.status, "failed");
     assert.match(row.error, /restart/i);
-    const refund = db.prepare(
+    const refund = await db.get(
       "SELECT * FROM credit_transactions WHERE user_id = ? AND reason = 'generation_refund' AND meta LIKE ? ORDER BY id DESC LIMIT 1",
-    ).get(userId, `%"run":"${runId}"%`);
+      [userId, `%"run":"${runId}"%`],
+    );
     assert.ok(refund, "refund ledger row must exist");
     assert.equal(refund.amount, 25);
-    const after = db.prepare("SELECT balance FROM wallets WHERE user_id = ?").get(userId).balance;
+    const after = (await db.get("SELECT balance FROM wallets WHERE user_id = ?", [userId])).balance;
     assert.equal(after, before + 25);
   });
 
-  test("a queued run survives recovery and stays queued for the worker", () => {
+  test("a queued run survives recovery and stays queued for the worker", async () => {
     const runId = newId("gr");
-    db.prepare(
+    await db.run(
       `INSERT INTO generation_runs (id, user_id, mode, prompt, language, status, stages, credits_spent, created_at)
        VALUES (?, ?, 'prompt_to_website', 'queued test', 'en', 'queued', '[]', 25, ?)`,
-    ).run(runId, userId, nowIso());
-    const before = db.prepare("SELECT balance FROM wallets WHERE user_id = ?").get(userId).balance;
-    recoverOrphans();
-    const row = db.prepare("SELECT status FROM generation_runs WHERE id = ?").get(runId);
+      [runId, userId, nowIso()],
+    );
+    const before = (await db.get("SELECT balance FROM wallets WHERE user_id = ?", [userId])).balance;
+    await recoverOrphans();
+    const row = await db.get("SELECT status FROM generation_runs WHERE id = ?", [runId]);
     assert.equal(row.status, "queued", "queued runs must not be failed by recovery");
-    const after = db.prepare("SELECT balance FROM wallets WHERE user_id = ?").get(userId).balance;
+    const after = (await db.get("SELECT balance FROM wallets WHERE user_id = ?", [userId])).balance;
     assert.equal(after, before, "no refund for a run that was never started");
   });
 
-  test("refund is exactly-once even when recovery runs twice", () => {
-    const refundCount = db.prepare(
+  test("refund is exactly-once even when recovery runs twice", async () => {
+    const refundCount = (await db.get(
       "SELECT COUNT(*) AS c FROM credit_transactions WHERE user_id = ? AND reason = 'generation_refund'",
-    ).get(userId).c;
-    recoverOrphans();
-    recoverOrphans();
-    const refundCountAfter = db.prepare(
+      [userId],
+    )).c;
+    await recoverOrphans();
+    await recoverOrphans();
+    const refundCountAfter = (await db.get(
       "SELECT COUNT(*) AS c FROM credit_transactions WHERE user_id = ? AND reason = 'generation_refund'",
-    ).get(userId).c;
+      [userId],
+    )).c;
     assert.equal(refundCountAfter, refundCount, "no duplicate refunds");
   });
 });
@@ -212,26 +219,26 @@ describe("design intelligence (critic)", () => {
 /* ─────────────────────────── TEKA Agent ─────────────────────────── */
 
 describe("TEKA Agent", () => {
-  test("audit → plan → execute applies the approved steps as a version", () => {
-    const projectRow = () => db.prepare("SELECT * FROM projects WHERE id = ?").get(projectId);
-    const run = startAgentRun(projectRow(), userId);
+  test("audit → plan → execute applies the approved steps as a version", async () => {
+    const projectRow = async () => await db.get("SELECT * FROM projects WHERE id = ?", [projectId]);
+    const run = await startAgentRun(await projectRow(), userId);
     assert.equal(run.status, "awaiting_approval");
     assert.ok(run.steps.some((s) => s.key === "audit" && s.ms >= 0));
     assert.ok(Array.isArray(run.plan));
 
-    const result = executeAgentRun(run, projectRow(), userId, run.plan.map((p) => p.id));
+    const result = await executeAgentRun(run, await projectRow(), userId, run.plan.map((p) => p.id));
     assert.equal(result.ok, true, result.note ?? "execution failed");
     assert.ok(result.applied.length >= 1);
     assert.ok(result.version >= 2, "execution is versioned");
-    const stored = db.prepare("SELECT * FROM agent_runs WHERE id = ?").get(run.id);
+    const stored = await db.get("SELECT * FROM agent_runs WHERE id = ?", [run.id]);
     assert.equal(stored.status, "completed");
     const executed = JSON.parse(stored.executed);
     assert.equal(executed.version, result.version);
   });
 
-  test("a second execute is refused — runs are exactly-once", () => {
-    const stored = db.prepare("SELECT * FROM agent_runs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").get(projectId);
-    const again = executeAgentRun(stored, db.prepare("SELECT * FROM projects WHERE id = ?").get(projectId), userId, null);
+  test("a second execute is refused — runs are exactly-once", async () => {
+    const stored = await db.get("SELECT * FROM agent_runs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1", [projectId]);
+    const again = await executeAgentRun(stored, await db.get("SELECT * FROM projects WHERE id = ?", [projectId]), userId, null);
     assert.equal(again.ok, false);
     assert.match(again.error, /already/i);
   });
@@ -240,32 +247,29 @@ describe("TEKA Agent", () => {
 /* ─────────────────────────── TEKA Cloud ─────────────────────────── */
 
 describe("TEKA Cloud — publish, history, rollback, unpublish", () => {
-  test("publish snapshots the manifest and activates a public URL", () => {
-    const row = db.prepare("SELECT * FROM projects WHERE id = ?").get(projectId);
+  test("publish snapshots the manifest and activates a public URL", async () => {
+    const row = await db.get("SELECT * FROM projects WHERE id = ?", [projectId]);
     const manifest = JSON.parse(row.manifest);
-    const last = db.prepare("SELECT MAX(version) AS v FROM project_versions WHERE project_id = ?").get(projectId).v ?? 0;
+    const last = (await db.get("SELECT MAX(version) AS v FROM project_versions WHERE project_id = ?", [projectId])).v ?? 0;
     const version = last + 1;
     const token = newToken();
-    db.prepare("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, ?, 'Published to TEKA Cloud', ?, ?)")
-      .run(projectId, version, JSON.stringify(manifest), nowIso());
-    db.prepare("INSERT INTO publishes (id, project_id, version, token, active, created_at) VALUES (?, ?, ?, ?, 1, ?)")
-      .run(newId("pb"), projectId, version, token, nowIso());
-    db.prepare("UPDATE projects SET published_version = ?, published_token = ?, published_at = ?, status = 'published' WHERE id = ?")
-      .run(version, token, nowIso(), projectId);
+    await db.run("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, ?, 'Published to TEKA Cloud', ?, ?)", [projectId, version, JSON.stringify(manifest), nowIso()]);
+    await db.run("INSERT INTO publishes (id, project_id, version, token, active, created_at) VALUES (?, ?, ?, ?, 1, ?)", [newId("pb"), projectId, version, token, nowIso()]);
+    await db.run("UPDATE projects SET published_version = ?, published_token = ?, published_at = ?, status = 'published' WHERE id = ?", [version, token, nowIso(), projectId]);
 
-    const pub = db.prepare("SELECT * FROM publishes WHERE token = ? AND active = 1").get(token);
+    const pub = await db.get("SELECT * FROM publishes WHERE token = ? AND active = 1", [token]);
     assert.ok(pub, "publish row active");
     assert.equal(pub.version, version);
   });
 
-  test("rollback repoints the active publish row", () => {
-    const rows = db.prepare("SELECT * FROM publishes WHERE project_id = ?").all(projectId);
+  test("rollback repoints the active publish row", async () => {
+    const rows = await db.all("SELECT * FROM publishes WHERE project_id = ?", [projectId]);
     assert.ok(rows.length >= 1);
-    db.prepare("UPDATE publishes SET active = 0 WHERE project_id = ?").run(projectId);
-    db.prepare("UPDATE publishes SET active = 1 WHERE id = ?").run(rows[0].id);
-    const active = db.prepare("SELECT * FROM publishes WHERE project_id = ? AND active = 1").get(projectId);
+    await db.run("UPDATE publishes SET active = 0 WHERE project_id = ?", [projectId]);
+    await db.run("UPDATE publishes SET active = 1 WHERE id = ?", [rows[0].id]);
+    const active = await db.get("SELECT * FROM publishes WHERE project_id = ? AND active = 1", [projectId]);
     assert.equal(active.id, rows[0].id);
-    assert.equal(db.prepare("SELECT COUNT(*) AS c FROM publishes WHERE project_id = ? AND active = 1").get(projectId).c, 1);
+    assert.equal((await db.get("SELECT COUNT(*) AS c FROM publishes WHERE project_id = ? AND active = 1", [projectId])).c, 1);
   });
 });
 
@@ -440,17 +444,18 @@ describe("marketplace — engine-generated, validated templates", () => {
 /* ─────────────────────────── agent verification stage (spec §7) ─────────────────────────── */
 
 describe("TEKA Agent — post-execution verification", () => {
-  test("execute re-runs the critic + integrity gate and records the verified delta", () => {
+  test("execute re-runs the critic + integrity gate and records the verified delta", async () => {
     // fresh project so this test owns its whole run lifecycle
     const pid = newId("pr");
-    db.prepare(
+    await db.run(
       `INSERT INTO projects (id, user_id, name, slug, category, status, tech_stack, manifest, preview_token, created_at, updated_at)
        VALUES (?, ?, 'Verify Lab', 'verify-lab', 'website', 'draft', '{}', ?, ?, ?, ?)`,
-    ).run(pid, userId, JSON.stringify(minimalManifest({ bad: true })), newToken(), nowIso(), nowIso());
+      [pid, userId, JSON.stringify(minimalManifest({ bad: true })), newToken(), nowIso(), nowIso()],
+    );
 
-    const projectRow = () => db.prepare("SELECT * FROM projects WHERE id = ?").get(pid);
-    const run = startAgentRun(projectRow(), userId);
-    const result = executeAgentRun(run, projectRow(), userId, run.plan.map((p) => p.id));
+    const projectRow = async () => await db.get("SELECT * FROM projects WHERE id = ?", [pid]);
+    const run = await startAgentRun(await projectRow(), userId);
+    const result = await executeAgentRun(run, await projectRow(), userId, run.plan.map((p) => p.id));
     assert.equal(result.ok, true, result.note ?? "execution failed");
 
     assert.ok(result.verification, "verification block present");
@@ -463,9 +468,9 @@ describe("TEKA Agent — post-execution verification", () => {
       "a non-regression run must not claim a worse score",
     );
 
-    const stored = JSON.parse(db.prepare("SELECT executed FROM agent_runs WHERE id = ?").get(run.id).executed);
+    const stored = JSON.parse((await db.get("SELECT executed FROM agent_runs WHERE id = ?", [run.id])).executed);
     assert.deepEqual(stored.verification, result.verification);
-    const verifyStep = JSON.parse(db.prepare("SELECT steps FROM agent_runs WHERE id = ?").get(run.id).steps)
+    const verifyStep = JSON.parse((await db.get("SELECT steps FROM agent_runs WHERE id = ?", [run.id])).steps)
       .find((s) => s.key === "verify");
     assert.ok(verifyStep, "verify step recorded in the run timeline");
     assert.ok(verifyStep.detail.length > 10);

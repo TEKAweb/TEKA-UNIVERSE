@@ -96,7 +96,11 @@ export function StatsRow({ stats, loading, error, locale, onRetry }: Props) {
         <p className="mt-2 font-display text-2xl font-bold">{formatNumber(s.projects_count, locale)}</p>
       </CardShell>
 
-      <CardShell label="Generations this month" icon={<Sparkles className="size-4" />} sub="real runs per day, last 14 days">
+      <CardShell
+        label="Generations this month"
+        icon={<Sparkles className="size-4" />}
+        sub="every run attempt (any status) · per day, last 14 days"
+      >
         <p className="mt-2 font-display text-2xl font-bold">{formatNumber(s.generations_this_month, locale)}</p>
         {s.generations_last_14_days?.length ? <TrendSpark data={s.generations_last_14_days} /> : null}
       </CardShell>

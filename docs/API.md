@@ -21,10 +21,26 @@ The Free plan unlocks when the user stars `TEKAweb/TEKA-UNIVERSE`. Accounts crea
 
 When locked (`subscription.status = "pending_star"`), credit-consuming actions answer **403 `{code:"star_gate_locked", unlock:{repo, repo_url}}`**: `POST /generations`, `POST /ai/projects/:id/edit`, `POST /ai/import/figma`.
 
+## Sign in with GitHub (v1.5)
+OAuth dance (`server/src/github-oauth.js`) — real GitHub OAuth only; without `GITHUB_CLIENT_SECRET` every endpoint answers `github_not_configured` honestly. The GitHub access token is **AES-256-GCM encrypted at rest** (`TEKA_TOKEN_KEY`, `server/src/secretbox.js`), never serialized through any user/admin response and never mirrored externally. Without the key, tokens are not persisted at all (fail-closed) — the account link still works and `GET /auth/github/status` reports `token_encryption: "disabled"`.
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/auth/github/status` | public + optional bearer → `{configured, client_id, redirect_uri, token_encryption, user:{linked, username, linked_at}}` — capability truth, never secrets |
+| GET/POST | `/auth/github/start` | GET (browser) → 302 to the GitHub authorize URL; POST with bearer (linking from Settings) → `{authorize_url}`. A **link** dance is bound server-side to the initiating account via the state row |
+| GET | `/auth/github/callback` | GitHub redirect target — validates state (hashed, single-use, 10-min TTL, consumed by one atomic `DELETE … RETURNING`), exchanges the code, resolves the identity from GitHub's **verified email records only**, unlocks the star gate when starred, redirects to the SPA completion page with a one-time `exchange` code |
+| POST | `/auth/github/exchange` | `{code}` → 200 `{user, token, wallet, subscription, plan}`. The code is hashed, 90-second TTL and consumed by one atomic `UPDATE … RETURNING` — **concurrent swaps of the same code produce exactly one session**. 403 `exchange_code_invalid` otherwise |
+| POST | `/auth/github/unlink` | clears the local identity + encrypted token; best-effort upstream revocation via `DELETE /applications/{client_id}/token` (reported as `token_revoked`, never blocks the unlink) |
+
+Link-intent ownership (enforced server-side, backed by a partial UNIQUE index on `users.github_id`): a linking dance can only attach the GitHub identity to the account that started it — never to another account, never with a session switch. Errors: `identity_conflict` (identity already owned by another TEKA account), `email_conflict` (the identity's verified email belongs to a different TEKA account), `link_state_invalid`. Linking never creates accounts and never changes projects, credits, subscription or preferences.
+
 ## Profile & stats
 | GET | `/me` | → `{user}` | |
-| PATCH | `/me` | `name?, locale?, theme?, avatar_color?` → `{user}` | |
-| GET | `/me/stats` | → `{projects_count, generations_this_month, credits_balance, storage_used_kb, recent_activity[]}` | |
+| PATCH | `/me` | partial: `name?, locale?, theme? (dark\|light\|system), avatar_color?, theme_preset?, ui_prefs?` → `{user}`. `theme_preset` must be one of the **32 Personalization Studio presets** (registry in `server/src/me.js`, mirrored 1:1 from `frontend/src/design-system/themes.ts`; unknown ids → 422; `null` resets). `ui_prefs` accepts `density (compact\|comfortable\|spacious)`, `font_scale (0.85–1.35)`, `motion (vivid\|standard\|calm\|minimal)` — partial patches merge over stored values; any invalid field rejects the whole patch (no half-apply) |
+| GET | `/me/stats` | → `{projects_count, generations_this_month, status_breakdown, credits_balance, storage_used_kb, recent_activity[], generations_last_14_days[]}` | |
+
+**Metric definition (dashboard contract):** `generations_this_month` and `generations_last_14_days` count **every generation run the user created in the window — an attempt, whatever its outcome**. `queued`, `running`, `succeeded`, `failed` and `canceled` runs all count; nothing is filtered and nothing is invented. Days without runs are honest zeros (`{date, count}`). Day buckets are UTC (ISO-8601 `created_at`; window `[today−13d 00:00Z, now]`). `status_breakdown` (`{queued, running, succeeded, failed, canceled}`) partitions the same month window so the attempts definition stays auditable.
+
+Project pinning (`pinned` boolean via `PATCH /projects/{id}`) persists server-side; the project list orders `pinned DESC, updated_at DESC` and every list row answers the same shaped contract as `GET /projects/{id}` (parsed `tech_stack`, `preview_url`, `page_count`, boolean `pinned`).
 
 ## Plans & subscription
 | GET | `/plans` | → `{plans[]}` | public |
@@ -113,3 +129,25 @@ The gateway resolves a provider descriptor from configuration — never a hardco
 - Every write endpoint validates server-side; every project-scoped query is ownership-scoped — cross-user access is 404, tested.
 - All list endpoints paginate (`page`, `per_page` ≤ 50).
 - Successful generation flows: `queued → running → succeeded` (stages/events available at every poll) or `failed` with actionable `error` + automatic refund. The API never reports `succeeded` without a `result_manifest` — tests enforce this invariant.
+
+
+## v3 additions (production hardening)
+
+### Health & observability
+- `GET /api/v1/health` — liveness; answers `{ ok, time, engine }` without a database round-trip.
+- `GET /api/v1/health/ready` — readiness; `200` with `{ ready, engine, database, queue }` or `503` when the store is unavailable.
+- `GET /api/v1/health/queue` — worker identity, queued/running/failed counts, in-flight, concurrency, lease and retry policy, oldest queued run.
+- Every response carries `X-Request-Id` (accepts an inbound `x-request-id`); ids propagate into `generation_runs.request_id` and `login_events.request_id`.
+
+### Generation idempotency
+- `POST /api/v1/generations` accepts an optional `client_request_id` (≤120 chars). The first call creates and charges the run; repeat calls with the same id answer `200` with `{ ..., duplicate: true }` and the ORIGINAL run — no second charge. Charge/refund ledger rows now carry a `meta.run` reference and an internal idempotency key.
+
+### Credits reconciliation
+- `GET /api/v1/credits/reconcile` — authenticated; `{ user_id, wallet_balance, ledger_sum, ledger_rows, drift, consistent }`. The ledger is append-only; this endpoint only reports, never repairs.
+
+### Multi-page previews & published sites
+- `GET /preview/:token` — home page (manifest path `/`).
+- `GET /preview/:token/page/:pageId` — exact page by manifest id.
+- `GET /preview/:token/<pagePath>` — page by manifest path (e.g. `/about`); unknown paths answer an honest HTML 404 under the same CSP.
+- `GET /p/:token`, `GET /p/:token/page/:pageId`, `GET /p/:token/<pagePath>` — the same three routes for published sites, always rendering the immutable published version snapshot.
+- Internal navigation links inside rendered pages are rewritten onto the serving base (`linkBase`), so generated multi-page sites are actually navigable.

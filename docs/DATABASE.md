@@ -1,5 +1,18 @@
 # Database Architecture
 
+> **v3 update — dual-engine persistence.** PostgreSQL (via `pg`) is the
+> authoritative production database, selected with `DATABASE_URL`. SQLite via
+> `node:sqlite` (WAL) remains the dev/test/local-host engine. Both engines run
+> ONE async facade (`server/src/store.js`) over ONE schema (`server/src/schema.js`)
+> applied by a versioned migration runner (`teka_migrations`); every step is
+> additive, idempotent and data preserving. Transactions are atomic on both
+> engines (AsyncLocalStorage-scoped pool clients on PostgreSQL with
+> `FOR UPDATE` row locks; a serialized promise queue on SQLite). The
+> SQLite→PostgreSQL migration path is `server/scripts/migrate-sqlite-to-postgres.mjs`
+> (idempotent upserts + per-table verification) — see docs/DEPLOYMENT.md.
+
+# Database Architecture
+
 Primary runtime: **SQLite via `node:sqlite` (WAL)** in `server/` — one real database file at `TEKA_DATA_DIR` (Vercel: `/tmp/teka-data` per instance; long-running hosts: `server/data`). The Laravel `backend/` mirrors the schema in portable migrations (MySQL 8 in PHP production). All timestamps are ISO strings; soft deletes where noted.
 
 ## Entity relationship overview
@@ -18,7 +31,7 @@ users 1─* activity_log
 ## Tables (Node runtime)
 
 ### users
-`id` text pk (`u_…`) · `name` · `email` unique (case-insensitive collation) · `password_hash` (bcrypt) · `locale` default `en` · `theme` default `dark` · `avatar_color` default `#8657FF` · `is_admin` int default 0 · `created_at`
+`id` text pk (`u_…`) · `name` · `email` unique (case-insensitive collation) · `password_hash` (bcrypt) · `locale` default `en` · `theme` default `dark` · `avatar_color` default `#8657FF` · `is_admin` int default 0 · `created_at` · `updated_at`. GitHub identity (v1.5 + security hotfix): `github_id` (partial **UNIQUE** index — one GitHub identity per TEKA account, enforced by the database, migration 019), `github_username`, `github_login_at`, `github_star_verified_at`, and `github_access_token` — **always stored AES-256-GCM encrypted** (`v1.<iv>.<tag>.<ct>`, `server/src/secretbox.js`, key `TEKA_TOKEN_KEY`); `NULL` when no key is configured (fail-closed) or the user never linked. Personalization (v1.5): `theme_preset` (registry-validated id or NULL) · `ui_prefs` json (`density`, `font_scale`, `motion`).
 
 ### tokens
 `id` · `user_id` fk cascade · `token_hash` unique (SHA-256 of the bearer) · `expires_at` · `last_used_at` · `created_at`

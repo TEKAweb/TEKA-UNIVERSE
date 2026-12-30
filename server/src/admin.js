@@ -20,9 +20,10 @@
 import { Router } from "express";
 import rateLimit from "./ratelimit.js";
 import { authenticate } from "./auth.js";
+import { ah } from "./util.js";
 import {
   db, userRow, userShape, walletShape, subscriptionShape,
-  grantCredits, pushActivity, pushNotification,
+  grantCredits, pushActivity, pushNotification, reconcileWallet,
 } from "./db.js";
 import { nowIso, clampInt } from "./util.js";
 import { externalDbStatus, syncExternalDb, testExternalDbConnection } from "./externaldb.js";
@@ -59,19 +60,19 @@ function daySeries(days) {
 }
 
 function countByDay(table, column, days, where = "") {
-  const rows = db.prepare(
+  return db.all(
     `SELECT substr(${column}, 1, 10) AS day, COUNT(*) AS c FROM ${table}
      WHERE ${column} >= ? ${where} GROUP BY day`,
-  ).all(daySeries(days)[0] + "T00:00:00.000Z");
-  return Object.fromEntries(rows.map((r) => [r.day, r.c]));
+    [daySeries(days)[0] + "T00:00:00.000Z"],
+  ).then((rows) => Object.fromEntries(rows.map((r) => [r.day, r.c])));
 }
 
 function sumByDay(table, column, valueColumn, days, sign) {
-  const rows = db.prepare(
+  return db.all(
     `SELECT substr(${column}, 1, 10) AS day, SUM(${valueColumn}) AS s FROM ${table}
      WHERE ${column} >= ? GROUP BY day`,
-  ).all(daySeries(days)[0] + "T00:00:00.000Z");
-  return Object.fromEntries(rows.map((r) => [r.day, (r.s ?? 0) * sign]));
+    [daySeries(days)[0] + "T00:00:00.000Z"],
+  ).then((rows) => Object.fromEntries(rows.map((r) => [r.day, (r.s ?? 0) * sign])));
 }
 
 export function adminRoutes() {
@@ -79,44 +80,45 @@ export function adminRoutes() {
   r.use(authenticate, requireAdmin, rateLimit("admin"));
 
   /* ── overview — the headline numbers ───────────────────────────────────── */
-  r.get("/overview", (_req, res) => {
+  r.get("/overview", ah(async (_req, res) => {
     const today = nowIso().slice(0, 10);
     const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
-    const one = (sql, ...args) => db.prepare(sql).get(...args);
+    const one = (sql, ...args) => db.get(sql, args).then((r) => Number(r?.c ?? 0));
+    const externalDb = await externalDbStatus();
 
     res.json({
       overview: {
-        users_total: one("SELECT COUNT(*) AS c FROM users").c,
-        users_today: one("SELECT COUNT(*) AS c FROM users WHERE substr(created_at,1,10) = ?", today).c,
-        users_7d: one("SELECT COUNT(*) AS c FROM users WHERE created_at >= ?", weekAgo).c,
-        admins_total: one("SELECT COUNT(*) AS c FROM users WHERE is_admin = 1").c,
-        star_pending: one("SELECT COUNT(*) AS c FROM subscriptions WHERE status = 'pending_star'").c,
-        projects_total: one("SELECT COUNT(*) AS c FROM projects WHERE deleted_at IS NULL").c,
-        generations_total: one("SELECT COUNT(*) AS c FROM generation_runs").c,
-        generations_24h: one("SELECT COUNT(*) AS c FROM generation_runs WHERE created_at >= ?", new Date(Date.now() - 86400_000).toISOString()).c,
-        generations_active: one("SELECT COUNT(*) AS c FROM generation_runs WHERE status IN ('queued','running')").c,
-        credits_outstanding: one("SELECT COALESCE(SUM(balance),0) AS c FROM wallets").c,
-        credits_spent_total: Math.abs(one("SELECT COALESCE(SUM(amount),0) AS c FROM credit_transactions WHERE amount < 0").c),
-        logins_today: one("SELECT COUNT(*) AS c FROM login_events WHERE event = 'login' AND substr(created_at,1,10) = ?", today).c,
-        logins_7d: one("SELECT COUNT(*) AS c FROM login_events WHERE event = 'login' AND created_at >= ?", weekAgo).c,
-        failed_logins_24h: one("SELECT COUNT(*) AS c FROM login_events WHERE event = 'login_failed' AND created_at >= ?", new Date(Date.now() - 86400_000).toISOString()).c,
-        publishes_total: one("SELECT COUNT(*) AS c FROM publishes").c,
-        installs_total: one("SELECT COUNT(*) AS c FROM activity_log WHERE action = 'marketplace.installed'").c,
-        external_db: externalDbStatus().configured ? "connected" : "not_configured",
+        users_total: await one("SELECT COUNT(*) AS c FROM users"),
+        users_today: await one("SELECT COUNT(*) AS c FROM users WHERE substr(created_at,1,10) = ?", today),
+        users_7d: await one("SELECT COUNT(*) AS c FROM users WHERE created_at >= ?", weekAgo),
+        admins_total: await one("SELECT COUNT(*) AS c FROM users WHERE is_admin = 1"),
+        star_pending: await one("SELECT COUNT(*) AS c FROM subscriptions WHERE status = 'pending_star'"),
+        projects_total: await one("SELECT COUNT(*) AS c FROM projects WHERE deleted_at IS NULL"),
+        generations_total: await one("SELECT COUNT(*) AS c FROM generation_runs"),
+        generations_24h: await one("SELECT COUNT(*) AS c FROM generation_runs WHERE created_at >= ?", new Date(Date.now() - 86400_000).toISOString()),
+        generations_active: await one("SELECT COUNT(*) AS c FROM generation_runs WHERE status IN ('queued','running')"),
+        credits_outstanding: await one("SELECT COALESCE(SUM(balance),0) AS c FROM wallets"),
+        credits_spent_total: Math.abs(await one("SELECT COALESCE(SUM(amount),0) AS c FROM credit_transactions WHERE amount < 0")),
+        logins_today: await one("SELECT COUNT(*) AS c FROM login_events WHERE event = 'login' AND substr(created_at,1,10) = ?", today),
+        logins_7d: await one("SELECT COUNT(*) AS c FROM login_events WHERE event = 'login' AND created_at >= ?", weekAgo),
+        failed_logins_24h: await one("SELECT COUNT(*) AS c FROM login_events WHERE event = 'login_failed' AND created_at >= ?", new Date(Date.now() - 86400_000).toISOString()),
+        publishes_total: await one("SELECT COUNT(*) AS c FROM publishes"),
+        installs_total: await one("SELECT COUNT(*) AS c FROM activity_log WHERE action = 'marketplace.installed'"),
+        external_db: externalDb.configured ? "connected" : "not_configured",
         generated_at: nowIso(),
       },
     });
-  });
+  }));
 
   /* ── daily time series ─────────────────────────────────────────────────── */
-  r.get("/stats", (req, res) => {
+  r.get("/stats", ah(async (req, res) => {
     const days = clampInt(req.query.days, 7, 30, 14);
     const keys = daySeries(days);
-    const signups = countByDay("users", "created_at", days);
-    const logins = countByDay("login_events", "created_at", days, "AND event = 'login'");
-    const failedLogins = countByDay("login_events", "created_at", days, "AND event = 'login_failed'");
-    const generations = countByDay("generation_runs", "created_at", days);
-    const creditsGranted = sumByDay("credit_transactions", "created_at", "amount", days, 1);
+    const signups = await countByDay("users", "created_at", days);
+    const logins = await countByDay("login_events", "created_at", days, "AND event = 'login'");
+    const failedLogins = await countByDay("login_events", "created_at", days, "AND event = 'login_failed'");
+    const generations = await countByDay("generation_runs", "created_at", days);
+    const creditsGranted = await sumByDay("credit_transactions", "created_at", "amount", days, 1);
     res.json({
       days,
       series: keys.map((date) => ({
@@ -128,17 +130,18 @@ export function adminRoutes() {
         credits_granted: creditsGranted[date] ?? 0,
       })),
     });
-  });
+  }));
 
   /* ── users directory (password hashes never leave this module) ─────────── */
-  r.get("/users", (req, res) => {
+  r.get("/users", ah(async (req, res) => {
     const page = clampInt(req.query.page, 1, 10_000, 1);
     const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 80) : "";
-    const like = `%${search}%`;
-    const where = search ? "WHERE u.email LIKE ? OR u.name LIKE ?" : "";
+    const like = `%${search.toLowerCase()}%`;
+    /* lower() on both sides — case-insensitive on SQLite AND PostgreSQL */
+    const where = search ? "WHERE lower(u.email) LIKE ? OR lower(u.name) LIKE ?" : "";
     const args = search ? [like, like] : [];
-    const total = db.prepare(`SELECT COUNT(*) AS c FROM users u ${where}`).get(...args).c;
-    const rows = db.prepare(
+    const total = Number((await db.get(`SELECT COUNT(*) AS c FROM users u ${where}`, args)).c);
+    const rows = await db.all(
       `SELECT u.id, u.name, u.email, u.locale, u.theme, u.is_admin, u.created_at, u.github_username,
               u.github_star_verified_at,
               w.balance, s.plan_code, s.status AS sub_status,
@@ -149,7 +152,8 @@ export function adminRoutes() {
        LEFT JOIN subscriptions s ON s.user_id = u.id
        ${where}
        ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
-    ).all(...args, PAGE_SIZE, (page - 1) * PAGE_SIZE);
+      [...args, PAGE_SIZE, (page - 1) * PAGE_SIZE],
+    );
     res.json({
       data: rows.map((u) => ({
         id: u.id, name: u.name, email: u.email, locale: u.locale, theme: u.theme,
@@ -161,35 +165,40 @@ export function adminRoutes() {
       })),
       total, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
     });
-  });
+  }));
 
   /* ── user detail — everything about one account, one call ──────────────── */
-  r.get("/users/:id", (req, res) => {
-    const row = userRow(req.params.id);
+  r.get("/users/:id", ah(async (req, res) => {
+    const row = await userRow(req.params.id);
     if (!row) return res.status(404).json({ message: "User not found.", code: "not_found" });
-    const projects = db.prepare(
+    const projects = await db.all(
       "SELECT id, name, status, category, created_at, updated_at FROM projects WHERE user_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 20",
-    ).all(row.id);
-    const runs = db.prepare(
+      [row.id],
+    );
+    const runs = await db.all(
       "SELECT id, mode, status, credits_spent, error, created_at, finished_at FROM generation_runs WHERE user_id = ? ORDER BY created_at DESC LIMIT 20",
-    ).all(row.id);
-    const logins = db.prepare(
+      [row.id],
+    );
+    const logins = await db.all(
       "SELECT event, ip, user_agent, created_at FROM login_events WHERE user_id = ? ORDER BY id DESC LIMIT 15",
-    ).all(row.id);
-    const activity = db.prepare(
+      [row.id],
+    );
+    const activity = (await db.all(
       "SELECT action, subject_type, subject_id, meta, created_at FROM activity_log WHERE user_id = ? ORDER BY id DESC LIMIT 15",
-    ).all(row.id).map((a) => ({ ...a, meta: a.meta ? JSON.parse(a.meta) : null }));
+      [row.id],
+    )).map((a) => ({ ...a, meta: a.meta ? JSON.parse(a.meta) : null }));
     res.json({
       user: userShape(row),
-      wallet: walletShape(row.id),
-      subscription: subscriptionShape(row.id),
+      wallet: await walletShape(row.id),
+      subscription: await subscriptionShape(row.id),
+      reconciliation: await reconcileWallet(row.id),
       projects, generations: runs, logins, activity,
     });
-  });
+  }));
 
   /* ── admin credit grant — real ledger row, audited, user notified ──────── */
-  r.post("/users/:id/credits", (req, res) => {
-    const target = userRow(req.params.id);
+  r.post("/users/:id/credits", ah(async (req, res) => {
+    const target = await userRow(req.params.id);
     if (!target) return res.status(404).json({ message: "User not found.", code: "not_found" });
     const amount = Number(req.body?.amount);
     const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
@@ -199,45 +208,46 @@ export function adminRoutes() {
     if (reason.length < 3 || reason.length > 120) {
       return res.status(422).json({ message: "reason must be 3-120 characters — it is written to the user's ledger.", code: "validation_failed", errors: { reason: ["must be 3-120 characters"] } });
     }
-    const balance = grantCredits(target.id, amount, "admin_grant", {
+    const result = await grantCredits(target.id, amount, "admin_grant", {
       reason, admin: req.user.email,
-    });
-    pushActivity(req.user.id, "admin.credits_granted", "user", target.id, { amount, reason, target_email: target.email });
-    pushNotification(target.id, "credits_granted", "Credits added to your wallet",
-      `An administrator granted you ${amount} credits ("${reason}"). New balance: ${balance}.`);
-    res.json({ granted: amount, balance, user_id: target.id });
-  });
+    }, { idempotencyKey: req.body?.idempotency_key ? `admin:${String(req.body.idempotency_key).slice(0, 100)}` : null });
+    await pushActivity(req.user.id, "admin.credits_granted", "user", target.id, { amount, reason, target_email: target.email, already_applied: result.already_applied });
+    await pushNotification(target.id, "credits_granted", "Credits added to your wallet",
+      `An administrator granted you ${amount} credits ("${reason}"). New balance: ${result.balance}.`);
+    res.json({ granted: amount, balance: result.balance, user_id: target.id, already_applied: result.already_applied });
+  }));
 
   /* ── login audit trail ─────────────────────────────────────────────────── */
-  r.get("/logins", (req, res) => {
+  r.get("/logins", ah(async (req, res) => {
     const limit = clampInt(req.query.limit, 10, 200, 60);
     const event = typeof req.query.event === "string" && ["register", "login", "login_failed", "logout"].includes(req.query.event)
       ? req.query.event : null;
-    const rows = db.prepare(
+    const rows = await db.all(
       `SELECT le.id, le.user_id, le.email, le.event, le.ip, le.user_agent, le.created_at, u.name
        FROM login_events le LEFT JOIN users u ON u.id = le.user_id
        ${event ? "WHERE le.event = ?" : ""} ORDER BY le.id DESC LIMIT ?`,
-    ).all(...(event ? [event] : []), limit);
+      [...(event ? [event] : []), limit],
+    );
     res.json({ data: rows.map((r2) => ({ ...r2, user_id: r2.user_id ?? null })) });
-  });
+  }));
 
   /* ── credit ledger ("purchases") — real payments are still pending ─────── */
-  r.get("/purchases", (req, res) => {
+  r.get("/purchases", ah(async (req, res) => {
     const page = clampInt(req.query.page, 1, 10_000, 1);
     const kind = typeof req.query.kind === "string" && ["grant", "spend", "refund"].includes(req.query.kind)
       ? req.query.kind : null;
-    const rows = db.prepare(
+    const rows = await db.all(
       `SELECT ct.id, ct.user_id, ct.amount, ct.balance_after, ct.reason, ct.meta, ct.created_at, u.email, u.name
        FROM credit_transactions ct LEFT JOIN users u ON u.id = ct.user_id
        ORDER BY ct.id DESC`,
-    ).all();
+    );
     const classified = rows
       .map((t) => ({ ...t, kind: ledgerKind(t.reason), meta: t.meta ? JSON.parse(t.meta) : null }))
       .filter((t) => (kind ? t.kind === kind : true));
     const totals = {
-      granted: rows.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0),
-      spent: Math.abs(rows.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0)),
-      refunds: rows.filter((t) => t.reason.includes("refund")).reduce((s, t) => s + Math.abs(t.amount), 0),
+      granted: rows.filter((t) => t.amount > 0).reduce((s, t) => s + Number(t.amount), 0),
+      spent: Math.abs(rows.filter((t) => t.amount < 0).reduce((s, t) => s + Number(t.amount), 0)),
+      refunds: rows.filter((t) => t.reason.includes("refund")).reduce((s, t) => s + Math.abs(Number(t.amount)), 0),
       transactions: rows.length,
     };
     res.json({
@@ -246,22 +256,22 @@ export function adminRoutes() {
       totals,
       payments_status: "pending_integration",
     });
-  });
+  }));
 
   /* ── external database mirror ──────────────────────────────────────────── */
-  r.get("/external-db", (_req, res) => {
-    res.json(externalDbStatus());
-  });
+  r.get("/external-db", ah(async (_req, res) => {
+    res.json(await externalDbStatus());
+  }));
 
-  r.post("/external-db/sync", async (_req, res) => {
+  r.post("/external-db/sync", ah(async (_req, res) => {
     const result = await syncExternalDb({ manual: true });
     res.json(result);
-  });
+  }));
 
-  r.post("/external-db/test", async (_req, res) => {
+  r.post("/external-db/test", ah(async (_req, res) => {
     const result = await testExternalDbConnection();
     res.json(result);
-  });
+  }));
 
   return r;
 }

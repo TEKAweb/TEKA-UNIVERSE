@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Block, BlockType, BlockStyles, Manifest, Page } from "@/lib/manifest";
 import { createBlock, findBlock, findPage } from "@/lib/manifest";
 import { uid } from "@/lib/utils";
+import { readStudioPrefs, writeStudioPrefs } from "@/features/studio/studioPrefs";
 
 /* Command stack — every mutation pushes an inverse command (real undo/redo). */
 type Command =
@@ -75,6 +76,9 @@ export const useEditor = create<EditorState>((set, get) => {
     });
   }
 
+  // the workspace remembers the last device + zoom across sessions
+  const studioPrefs = readStudioPrefs();
+
   return {
     projectId: null,
     projectName: "",
@@ -83,8 +87,8 @@ export const useEditor = create<EditorState>((set, get) => {
     saving: false,
     selectedId: null,
     activePageId: null,
-    device: "desktop",
-    zoom: 0.9,
+    device: studioPrefs.device,
+    zoom: studioPrefs.zoom,
     past: [],
     future: [],
     lastSavedAt: null,
@@ -95,8 +99,8 @@ export const useEditor = create<EditorState>((set, get) => {
 
     select: (id) => set({ selectedId: id }),
     setActivePage: (pageId) => set({ activePageId: pageId, selectedId: null }),
-    setDevice: (device) => set({ device }),
-    setZoom: (zoom) => set({ zoom }),
+    setDevice: (device) => { writeStudioPrefs({ device }); set({ device }); },
+    setZoom: (zoom) => { writeStudioPrefs({ zoom }); set({ zoom }); },
 
     addBlock: (type, at) => {
       const { activePageId, manifest } = get();

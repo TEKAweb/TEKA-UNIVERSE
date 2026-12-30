@@ -32,6 +32,50 @@ jobs:
       - name: Run server test suite (real HTTP against the real app)
         run: npm test
 
+      - name: Generation quality eval (deterministic regression gate)
+        run: npm run eval
+
+  server-postgres:
+    name: Runtime Server (Node 24 · PostgreSQL 16 — the production engine)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: teka
+          POSTGRES_PASSWORD: teka_ci
+          POSTGRES_DB: teka_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U teka"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://teka:teka_ci@127.0.0.1:5432/teka_ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared bundle
+        run: npm run bundle:shared
+
+      - name: Run the same suite against PostgreSQL (sequential: one embedded CI box)
+        run: npm run test:pg
+
   frontend:
     name: Frontend (React 18 · Vite · vitest)
     runs-on: ubuntu-latest

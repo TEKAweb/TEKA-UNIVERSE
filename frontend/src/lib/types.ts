@@ -32,11 +32,70 @@ export interface Plan {
   code: "free" | "pro" | "business";
   name: string;
   description: string | null;
-  price_monthly: number | null; // null = pricing pending payment integration
+  price_monthly: number | null; // legacy USD column, kept for backwards compatibility
   pricing_status: "pending_integration" | "active";
   credits_monthly: number;
   max_projects: number;
   features: Record<string, boolean>;
+  /* v4 — Iran-first pricing: the checkout charges Tomans, never this USD column */
+  price_tomans: number;
+  price_tomans_label: string;
+}
+
+/* ── contact channels for generated sites ──────────────────────────────── */
+export interface ContactChannel {
+  id: string;
+  kind: "telegram";
+  label: string | null;
+  chat_id: string | null;
+  project_id: string | null;
+  created_at: string;
+  /* the bot token is never serialized — this only says it exists */
+  configured: boolean;
+}
+
+/* ── Iranian payments (ZarinPal) ───────────────────────────────────────── */
+
+export type PaymentStatus = "pending" | "paid" | "failed" | "canceled";
+
+export interface CreditPackage {
+  id: string;
+  credits: number;
+  amountTomans: number;
+  popular: boolean;
+  badge: string | null;
+}
+
+export interface PaymentGateway {
+  gateway: "zarinpal";
+  configured: boolean;
+  sandbox: boolean;
+  currency: "IRT";
+  currency_label: string;
+}
+
+export interface Payment {
+  id: string;
+  amount_tomans: number;
+  credits: number;
+  plan_code: string | null;
+  gateway: "zarinpal";
+  status: PaymentStatus;
+  authority: string | null;
+  ref_id: string | null;
+  description: string | null;
+  created_at: string;
+  verified_at: string | null;
+  gateway_code: number | null;
+}
+
+export interface PaymentCreated {
+  paymentId: string;
+  amountTomans: number;
+  credits: number;
+  planCode: string | null;
+  gateway: "zarinpal";
+  paymentUrl: string;
 }
 
 export interface Subscription {
@@ -78,7 +137,16 @@ export interface CreditTransaction {
 
 export interface WorkspaceStats {
   projects_count: number;
+  /* metric definition (docs/API.md): every generation run created in the
+     window — an attempt, any status (queued/running/succeeded/failed/canceled) */
   generations_this_month: number;
+  status_breakdown: {
+    queued: number;
+    running: number;
+    succeeded: number;
+    failed: number;
+    canceled: number;
+  };
   credits_balance: number;
   storage_used_kb: number;
   recent_activity: ActivityItem[];
@@ -330,6 +398,10 @@ export interface ApiErrorShape {
 
 /* ── Marketplace (spec §11) ── */
 export interface MarketplaceTemplate {
+  name_en?: string;
+  featured_iran?: boolean;
+  badge?: string | null;
+  language?: "fa" | "en";
   id: string;
   name: string;
   description: string;

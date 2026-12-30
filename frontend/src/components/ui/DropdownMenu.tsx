@@ -37,8 +37,8 @@ export function DropdownMenu({
         <div
           role="menu"
           className={cn(
-            "absolute top-full mt-1.5 z-40 min-w-44 p-1.5 rounded-xl border border-line bg-surface shadow-e3 animate-scale-in origin-top",
-            align === "end" ? "right-0" : "left-0",
+            "absolute top-full mt-1.5 z-40 min-w-44 p-1.5 rounded-xl border border-line tk-lux-glass shadow-e3 animate-scale-in origin-top",
+            align === "end" ? "end-0" : "start-0",
           )}
         >
           {items.map((item, i) => (

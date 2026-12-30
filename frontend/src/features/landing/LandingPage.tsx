@@ -373,7 +373,7 @@ function BrandMarquee({ tr, lang }: SectionProps) {
           ))}
         </div>
       </div>
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-8 gap-y-2 border-t border-line/60 px-6 py-4 text-2xs text-ink-muted">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-8 gap-y-2 border-t border-line px-6 py-4 text-2xs text-ink-muted">
         {numbers.map((n) => (
           <span key={n.key} className="flex items-baseline gap-1.5">
             <span className="font-display text-base font-semibold tk-gold-text">{formatNumber(n.value, lang)}</span>

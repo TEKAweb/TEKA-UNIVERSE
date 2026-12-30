@@ -7,7 +7,7 @@ export function Tabs({ tabs, active, onChange, className, compact }: { tabs: Tab
   const [local, setLocal] = useState(active);
   const current = active ?? local;
   return (
-    <div className={cn("flex gap-1", className)} role="tablist">
+    <div className={cn("flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", className)} role="tablist">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -15,8 +15,8 @@ export function Tabs({ tabs, active, onChange, className, compact }: { tabs: Tab
           aria-selected={current === t.id}
           onClick={(e) => { if (onChange) onChange(t.id); else setLocal(t.id); e.currentTarget.blur(); }}
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-lg transition-colors",
-            compact ? "h-7 px-2.5 text-2xs" : "h-8 px-3 text-xs",
+            "inline-flex shrink-0 items-center gap-1.5 rounded-lg transition-colors",
+            compact ? "h-7 px-2 text-2xs" : "h-8 px-3 text-xs",
             current === t.id ? "bg-surface-2 text-ink font-medium" : "text-ink-muted hover:text-ink hover:bg-surface-2/60",
           )}
         >

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { motion } from "framer-motion";
 import { Check, Gauge, Minus, Palette, Sparkles, Type, Zap } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
 import { useUi } from "@/stores/ui";
@@ -6,6 +7,7 @@ import { useAuth } from "@/stores/auth";
 import { toast } from "@/stores/toast";
 import type { Density, MotionLevel, ThemePreset } from "@/design-system/themes";
 import { THEME_FAMILIES, presetsForMode } from "@/design-system/themes";
+import { useMotion } from "@/design-system/motion";
 import { Card } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
@@ -32,17 +34,23 @@ const MOTION_OPTIONS: { value: MotionLevel; label: string; hint: string }[] = [
 
 const FONT_STEPS = [0.85, 0.9, 1, 1.1, 1.2, 1.35];
 
-function Swatch({ preset, active, onPick }: { preset: ThemePreset; active: boolean; onPick: () => void }) {
+function Swatch({ preset, active, onPick, index = 0 }: { preset: ThemePreset; active: boolean; onPick: () => void; index?: number }) {
+  const motionKit = useMotion();
   return (
-    <button
+    <motion.button
       type="button"
       onClick={onPick}
       aria-pressed={active}
+      initial={motionKit.still ? false : { opacity: 0, y: 10, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      whileHover={motionKit.still ? undefined : { y: -3 }}
+      whileTap={{ scale: 0.98 }}
+      transition={{ duration: motionKit.duration, delay: index * 0.015, ease: [0.16, 1, 0.3, 1] }}
       className={cn(
-        "group relative flex flex-col gap-2 rounded-xl border p-2.5 text-start transition-all duration-300",
+        "group relative flex flex-col gap-2 rounded-xl border p-2.5 text-start transition-colors duration-300",
         active
           ? "border-violet/70 bg-violet/10 shadow-glow-violet"
-          : "border-line hover:border-ink-muted/50 hover:-translate-y-0.5",
+          : "border-line hover:border-ink-muted/50",
       )}
       title={`${preset.name} — ${preset.mode}`}
     >
@@ -68,7 +76,7 @@ function Swatch({ preset, active, onPick }: { preset: ThemePreset; active: boole
         </span>
         {active ? <Check className="size-3 shrink-0 text-violet-soft" aria-hidden /> : null}
       </span>
-    </button>
+    </motion.button>
   );
 }
 
@@ -131,8 +139,8 @@ export function AppearanceSection() {
           <div key={family} className="mb-4 last:mb-0">
             <p className="mb-2 text-2xs font-semibold uppercase tracking-widest text-ink-muted">{family}</p>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-              {presets.filter((p) => p.family === family).map((p) => (
-                <Swatch key={p.id} preset={p} active={themePreset === p.id} onPick={() => pickPreset(p.id)} />
+              {presets.filter((p) => p.family === family).map((p, i) => (
+                <Swatch key={p.id} preset={p} active={themePreset === p.id} onPick={() => pickPreset(p.id)} index={i} />
               ))}
             </div>
           </div>

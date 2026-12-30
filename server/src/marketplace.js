@@ -14,14 +14,15 @@
 import { Router } from "express";
 import rateLimit from "./ratelimit.js";
 import { authenticate } from "./auth.js";
-import { db, pushActivity, pushNotification } from "./db.js";
-import { newId, newToken, nowIso, slugify } from "./util.js";
+import { ah, newId, newToken, nowIso, slugify } from "./util.js";
+import { db, pushActivity, pushNotification, withTransaction } from "./db.js";
 import { projectShape } from "./resources.js";
 import { generateManifest, validateManifest } from "../dist/shared.mjs";
+import { IRAN_TEMPLATES } from "./iran-templates.js";
 
 /* ── curated catalog — briefs the engine turns into real manifests ─────────── */
 
-const CATALOG = [
+const ENGINE_CATALOG = [
   {
     id: "tpl_luxury_studio",
     name: "Luxury Architecture Studio",
@@ -56,12 +57,26 @@ const CATALOG = [
   },
 ];
 
+/* ── the full catalog: hand-authored Iranian templates + engine briefs ──── */
+
+/** Every template, in listing order (Iranian flagship first for fa users). */
+function allTemplates() {
+  return [
+    ...ENGINE_CATALOG.map((t) => ({ ...t, handAuthored: false })),
+    ...IRAN_TEMPLATES.map((t) => ({ ...t, handAuthored: true })),
+  ];
+}
+
+export function findTemplate(id) {
+  return allTemplates().find((t) => t.id === id) ?? null;
+}
+
 /** Manifests are generated once per process by the real engine, then cached. */
 let manifestCache = null;
 function templateManifests() {
   if (!manifestCache) {
     manifestCache = new Map();
-    for (const tpl of CATALOG) {
+    for (const tpl of ENGINE_CATALOG) {
       const engine = generateManifest({
         prompt: tpl.brief,
         mode: "prompt_to_website",
@@ -79,15 +94,27 @@ function templateManifests() {
   return manifestCache;
 }
 
+/** A template's manifest: hand-authored (Iranian) or engine-generated. */
+function manifestFor(tpl) {
+  if (tpl.handAuthored) return tpl.manifest;
+  return templateManifests().get(tpl.id) ?? null;
+}
+
 function templateShape(tpl) {
-  const manifest = templateManifests().get(tpl.id);
+  const manifest = manifestFor(tpl);
   if (!manifest) return null;
   return {
     id: tpl.id,
     name: tpl.name,
+    name_en: tpl.nameEn ?? tpl.name,
     description: tpl.description,
     category: tpl.category,
     style_direction: tpl.style_direction,
+    /* Iran-first merchandising: the badge always shows, the ordering follows
+       the caller's language so a Persian user sees these first. */
+    featured_iran: Boolean(tpl.featured_iran),
+    badge: tpl.badge ?? null,
+    language: manifest.theme?.dir === "rtl" ? "fa" : "en",
     page_count: manifest.pages.length,
     block_count: manifest.pages.reduce((n, p) => n + p.blocks.length, 0),
     preview: {
@@ -101,28 +128,35 @@ function templateShape(tpl) {
 }
 
 /** The full shaped catalog — also the unit-test surface for the route. */
-export function marketplaceCatalog() {
-  return CATALOG.map(templateShape).filter(Boolean);
+export function marketplaceCatalog({ lang = "en" } = {}) {
+  const shaped = allTemplates().map(templateShape).filter(Boolean);
+  if (lang !== "fa") return shaped;
+  /* Persian callers see the Iranian templates first, then the rest */
+  return [...shaped.filter((t) => t.featured_iran), ...shaped.filter((t) => !t.featured_iran)];
 }
 
 export function marketplaceRoutes() {
   const r = Router();
 
-  /* public catalog — no account needed to browse */
-  r.get("/templates", rateLimit(), (_req, res) => {
-    res.json({ data: marketplaceCatalog(), payments_status: "pending_integration" });
+  /* public catalog — no account needed to browse. `?lang=fa` puts the
+     Iranian templates first and keeps the badge on them for everyone. */
+  r.get("/templates", rateLimit(), (req, res) => {
+    const lang = String(req.query.lang ?? "en").startsWith("fa") ? "fa" : "en";
+    res.json({ data: marketplaceCatalog({ lang }), payments_status: "active" });
   });
 
-  /* install — creates a real, owned project from the template manifest */
-  r.post("/templates/:id/install", authenticate, rateLimit(), (req, res) => {
-    const tpl = CATALOG.find((t) => t.id === req.params.id);
-    const manifest = tpl ? templateManifests().get(tpl.id) : null;
+  /* install — creates a real, owned project from the template manifest.
+     Hand-authored manifests are validated with the same rules as engine
+     output, so a broken template can never be installed. */
+  r.post("/templates/:id/install", authenticate, rateLimit(), ah(async (req, res) => {
+    const tpl = findTemplate(req.params.id);
+    const manifest = tpl ? manifestFor(tpl) : null;
     if (!tpl || !manifest) {
       return res.status(404).json({ message: "Template not found.", code: "not_found" });
     }
 
-    const quota = planQuota(req.user.id);
-    const count = db.prepare("SELECT COUNT(*) AS c FROM projects WHERE user_id = ? AND deleted_at IS NULL").get(req.user.id).c;
+    const quota = await planQuota(req.user.id);
+    const count = Number((await db.get("SELECT COUNT(*) AS c FROM projects WHERE user_id = ? AND deleted_at IS NULL", [req.user.id])).c);
     if (count >= quota.max_projects) {
       return res.status(422).json({
         message: `Your ${quota.name} plan allows ${quota.max_projects} projects. Upgrade in Settings to raise the limit.`,
@@ -131,33 +165,41 @@ export function marketplaceRoutes() {
     }
 
     const body = req.body ?? {};
+    const errs = validateManifest(manifest);
+    if (errs.length) {
+      console.error(`[marketplace] template ${tpl.id} failed validation: ${errs[0]}`);
+      return res.status(500).json({ message: "این قالب هم‌اکنون نصب نمی‌شود.", code: "template_invalid" });
+    }
     const name = (typeof body.name === "string" && body.name.trim() ? body.name.trim() : tpl.name).slice(0, 120);
     const id = newId("pr");
     const now = nowIso();
-    db.prepare(
-      `INSERT INTO projects (id, user_id, name, slug, description, category, status, tech_stack, theme_direction, manifest, preview_token, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id, req.user.id, name, slugify(name),
-      tpl.description.slice(0, 500),
-      tpl.category,
-      JSON.stringify({ framework: "teka-static", css: "custom", source: "marketplace", template: tpl.id }),
-      manifest.theme?.direction ?? null, JSON.stringify(manifest), newToken(), now, now,
-    );
-    db.prepare("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, 1, ?, ?, ?)")
-      .run(id, `Installed from template: ${tpl.name}`, JSON.stringify(manifest), now);
-    pushActivity(req.user.id, "marketplace.installed", "project", id, { template: tpl.id, name });
-    pushNotification(req.user.id, "template_installed", "Template installed",
+    await withTransaction(async () => {
+      await db.run(
+        `INSERT INTO projects (id, user_id, name, slug, description, category, status, tech_stack, theme_direction, manifest, preview_token, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+        [id, req.user.id, name, slugify(name),
+          tpl.description.slice(0, 500),
+          tpl.category,
+          JSON.stringify({ framework: "teka-static", css: "custom", source: "marketplace", template: tpl.id }),
+          manifest.theme?.direction ?? null, JSON.stringify(manifest), newToken(), now, now],
+      );
+      await db.run(
+        "INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, 1, ?, ?, ?)",
+        [id, `Installed from template: ${tpl.name}`, JSON.stringify(manifest), now],
+      );
+    });
+    await pushActivity(req.user.id, "marketplace.installed", "project", id, { template: tpl.id, name });
+    await pushNotification(req.user.id, "template_installed", "Template installed",
       `"${tpl.name}" is ready in your dashboard — open the Visual Studio to make it yours.`);
-    res.status(201).json(projectShape(db.prepare("SELECT * FROM projects WHERE id = ?").get(id)));
-  });
+    res.status(201).json(projectShape(await db.get("SELECT * FROM projects WHERE id = ?", [id])));
+  }));
 
   return r;
 }
 
 /* shared quota check (mirrors projects.js — plan limits are server-enforced) */
-function planQuota(userId) {
-  const sub = db.prepare("SELECT * FROM subscriptions WHERE user_id = ?").get(userId);
-  const plan = db.prepare("SELECT * FROM plans WHERE code = ?").get(sub?.plan_code ?? "free");
+async function planQuota(userId) {
+  const sub = await db.get("SELECT * FROM subscriptions WHERE user_id = ?", [userId]);
+  const plan = await db.get("SELECT * FROM plans WHERE code = ?", [sub?.plan_code ?? "free"]);
   return { name: plan?.name ?? "Free", max_projects: plan?.max_projects ?? 3 };
 }

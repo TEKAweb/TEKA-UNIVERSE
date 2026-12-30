@@ -1,7 +1,53 @@
+import { Check } from "lucide-react";
 import { Badge, Card } from "@/components/ui/primitives";
 import type { Theme } from "@/lib/manifest";
 import { computeCapabilitiesClient } from "@/lib/capabilities";
 import type { Manifest } from "@/lib/manifest";
+import { useEditor } from "@/stores/editor";
+import { FONT_CHOICES } from "@/lib/engine/registry";
+import { cn } from "@/lib/utils";
+
+/** Font picker — every family a generated site can use, with a live Persian sample. */
+function FontPicker({ theme }: { theme: Theme }) {
+  const updateTheme = (fonts: Theme["fonts"]) => {
+    const manifest = useEditor.getState().manifest;
+    if (!manifest) return;
+    useEditor.setState({ manifest: { ...manifest, theme: { ...manifest.theme, fonts } }, dirty: true });
+  };
+  return (
+    <div className="space-y-2">
+      <p className="text-2xs font-semibold uppercase tracking-wider text-ink-muted">فونت سایت</p>
+      <div className="grid gap-1.5">
+        {FONT_CHOICES.map((font) => {
+          const active = theme.fonts.display === font.display && theme.fonts.body === font.body;
+          return (
+            <button
+              key={font.key}
+              type="button"
+              onClick={() => updateTheme({ display: font.display, body: font.body })}
+              aria-pressed={active}
+              className={cn(
+                "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-start transition-colors",
+                active ? "border-violet/60 bg-violet/10" : "border-line hover:border-ink-muted/40",
+              )}
+            >
+              <span className="min-w-0">
+                <span className="block text-2xs text-ink">{font.label}</span>
+                <span
+                  className="block truncate text-sm text-ink-muted"
+                  style={{ fontFamily: `'${font.display}', Vazirmatn, sans-serif` }}
+                >
+                  {font.persian ? "سلام، دنیا" : "The quick brown fox"}
+                </span>
+              </span>
+              {active ? <Check className="size-3.5 shrink-0 text-violet-soft" /> : null}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /** Read-only theme summary + honest capability manifest (spec §4) shown in the
     Inspector while no block is selected. */
@@ -34,9 +80,10 @@ export default function ThemeSummary({ theme, manifest }: { theme: Theme; manife
           <span className="font-mono text-ink">{theme.fonts.body}</span> · radius {theme.radius}px
           {theme.dir ? ` · dir ${theme.dir}` : ""}
         </p>
-        <p className="text-2xs leading-relaxed text-ink-muted">
-          Theme editing ships with the Design Universe milestone — read-only here for now.
-        </p>
+      </Card>
+
+      <Card className="p-3">
+        <FontPicker theme={theme} />
       </Card>
 
       <Card className="space-y-2.5 p-3">

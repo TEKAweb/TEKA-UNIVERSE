@@ -342,13 +342,17 @@ export function applyCriticFixes(manifest, fixCodes, findings = []) {
 }
 
 /** Versioned save helper shared by critic/agent/edit routes. */
-export function saveManifestVersion(project, manifest, message, userId) {
-  const last = db.prepare("SELECT MAX(version) AS v FROM project_versions WHERE project_id = ?").get(project.id).v ?? 0;
-  const version = last + 1;
-  db.prepare("INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(project.id, version, message.slice(0, 200), JSON.stringify(manifest), nowIso());
-  db.prepare("UPDATE projects SET manifest = ?, theme_direction = ?, updated_at = ? WHERE id = ?")
-    .run(JSON.stringify(manifest), manifest.theme?.direction ?? project.theme_direction, nowIso(), project.id);
+export async function saveManifestVersion(project, manifest, message, userId) {
+  const last = await db.get("SELECT MAX(version) AS v FROM project_versions WHERE project_id = ?", [project.id]);
+  const version = Number(last?.v ?? 0) + 1;
+  await db.run(
+    "INSERT INTO project_versions (project_id, version, message, manifest, created_at) VALUES (?, ?, ?, ?, ?)",
+    [project.id, version, message.slice(0, 200), JSON.stringify(manifest), nowIso()],
+  );
+  await db.run(
+    "UPDATE projects SET manifest = ?, theme_direction = ?, updated_at = ? WHERE id = ?",
+    [JSON.stringify(manifest), manifest.theme?.direction ?? project.theme_direction, nowIso(), project.id],
+  );
   return version;
 }
 

@@ -5,10 +5,12 @@ import type { MarketplaceTemplate, ProjectCategory } from "@/lib/types";
 import { createEmptyManifest } from "@/lib/manifest";
 import { STYLE_DIRECTIONS } from "@/lib/engine/registry";
 import { useProjects } from "@/stores/projects";
+import { useAuth } from "@/stores/auth";
 import { toast } from "@/stores/toast";
 import { Button } from "@/components/ui/Button";
 import { Input, Label, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
+import { Skeleton } from "@/components/ui/primitives";
 import { themePaletteFor } from "./thumbnail";
 import { cn } from "@/lib/utils";
 
@@ -53,7 +55,8 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
   useEffect(() => {
     if (!open || source !== "templates" || templates || templatesLoading) return;
     setTemplatesLoading(true);
-    api.marketplaceTemplates()
+    // Persian callers see the Iranian templates first, with their badge
+    api.marketplaceTemplates(useAuth.getState().user?.locale ?? "en")
       .then(setTemplates)
       .catch((e) => setError(e instanceof ApiError ? e.message : "Could not load the template catalog."))
       .finally(() => setTemplatesLoading(false));
@@ -210,10 +213,18 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
         {source === "templates" ? (
           <div className="max-h-80 space-y-2 overflow-y-auto pe-1">
             {templatesLoading ? (
-              <p className="py-8 text-center text-xs text-ink-muted">Loading the catalog…</p>
+              <div className="space-y-2">
+                {[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}
+              </div>
             ) : templates?.length ? (
               templates.map((tpl) => (
-                <div key={tpl.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface/50 p-3">
+                <div
+                  key={tpl.id}
+                  className={cn(
+                    "flex items-center gap-3 rounded-xl border bg-surface/50 p-3",
+                    tpl.featured_iran ? "border-gold/40" : "border-line",
+                  )}
+                >
                   {/* real palette preview from the template's generated theme */}
                   <span
                     className="grid h-12 w-12 shrink-0 place-items-center rounded-lg border border-line"
@@ -222,8 +233,15 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
                   >
                     <span className="size-4" style={{ background: tpl.preview.palette.accent, borderRadius: Math.min(tpl.preview.radius, 6) }} />
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{tpl.name}</p>
+                  <div className="min-w-0 flex-1" dir={tpl.language === "fa" ? "rtl" : undefined}>
+                    <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                      <span className="truncate">{tpl.name}</span>
+                      {tpl.badge ? (
+                        <span className="rounded-full border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-2xs text-gold">
+                          {tpl.badge}
+                        </span>
+                      ) : null}
+                    </p>
                     <p className="truncate text-2xs text-ink-muted">{tpl.description}</p>
                     <p className="mt-1 flex gap-2 font-mono text-2xs text-ink-muted/80">
                       <span>{tpl.style_direction}</span>
@@ -234,7 +252,7 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
                       {tpl.preview.direction === "rtl" ? (
                         <>
                           <span>·</span>
-                          <span>RTL</span>
+                          <span>فارسی</span>
                         </>
                       ) : null}
                     </p>

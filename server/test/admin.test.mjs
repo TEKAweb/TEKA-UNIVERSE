@@ -1,3 +1,4 @@
+import { childDbEnv } from "./db-scope.mjs"; // unique PG schema per file + per spawned child (no-op on SQLite)
 /**
  * TEKA UNIVERSE — Admin Panel tests (node:test).
  * Boots the real server with TEKA_ADMIN_EMAILS bootstrap and a fixture
@@ -59,7 +60,7 @@ let server;
 before(async () => {
   server = spawn(process.execPath, [join(root, "src", "index.js")], {
     env: {
-      ...process.env, PORT: String(PORT), TEKA_DATA_DIR: scratch,
+      ...process.env, ...childDbEnv(), PORT: String(PORT), TEKA_DATA_DIR: scratch,
       TEKA_STATIC_DIR: join(root, "does-not-exist"),
       TEKA_STAR_FIXTURE: "starred",
       TEKA_ADMIN_EMAILS: "owner@teka.dev",

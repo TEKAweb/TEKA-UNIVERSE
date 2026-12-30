@@ -1,7 +1,7 @@
 /** Shared resource shapers — every endpoint answers in the documented snake_case contract. */
 
 import { db, userShape, walletShape, subscriptionShape, refreshAllowance } from "./db.js";
-import { slugify } from "./util.js";
+import { slugify, ah } from "./util.js";
 import { computeCapabilities } from "./capabilities.js";
 
 export function projectShape(row) {
@@ -27,7 +27,7 @@ export function projectShape(row) {
   };
 }
 
-export function runShape(row, { withEvents = false } = {}) {
+export async function runShape(row, { withEvents = false } = {}) {
   const base = {
     id: row.id,
     mode: row.mode,
@@ -47,7 +47,7 @@ export function runShape(row, { withEvents = false } = {}) {
     created_at: row.created_at,
   };
   if (withEvents) {
-    base.events = db.prepare("SELECT * FROM generation_events WHERE run_id = ? ORDER BY id ASC").all(row.id)
+    base.events = (await db.all("SELECT * FROM generation_events WHERE run_id = ? ORDER BY id ASC", [row.id]))
       .map((e) => ({
         id: e.id, stage: e.stage, message: e.message, level: e.level,
         payload: e.payload ? JSON.parse(e.payload) : null, created_at: e.created_at,
@@ -74,10 +74,10 @@ export function notificationShape(row) {
   };
 }
 
-export function mePayload(userId) {
-  refreshAllowance(userId);
-  const row = db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
-  return { user: userShape(row), wallet: walletShape(userId), subscription: subscriptionShape(userId) };
+export async function mePayload(userId) {
+  await refreshAllowance(userId);
+  const row = await db.get("SELECT * FROM users WHERE id = ?", [userId]);
+  return { user: userShape(row), wallet: await walletShape(userId), subscription: await subscriptionShape(userId) };
 }
 
 export function paginate(rows, req, perPageDefault = 20) {
