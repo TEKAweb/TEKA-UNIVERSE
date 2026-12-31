@@ -3,7 +3,8 @@
 import { Router } from "express";
 import rateLimit from "./ratelimit.js";
 import { authenticate } from "./auth.js";
-import { ah, nowIso } from "./util.js";
+import { ah, nowIso, sha256 } from "./util.js";
+import bcrypt from "bcryptjs";
 import { db, userRow, userShape, walletShape, subscriptionShape, refreshAllowance, pushActivity, allPlans } from "./db.js";
 import { mePayload } from "./resources.js";
 
@@ -83,6 +84,30 @@ export function meRoutes() {
   r.get("/", rateLimit(), ah(async (req, res) => {
     await refreshAllowance(req.user.id);
     res.json({ user: userShape(await userRow(req.user.id)) });
+  }));
+
+  /* Change the password of the signed-in account: requires the current password,
+     revokes every OTHER session, keeps the current one. */
+  r.post("/password", rateLimit("auth"), ah(async (req, res) => {
+    const body = req.body ?? {};
+    const current = typeof body.current_password === "string" ? body.current_password : "";
+    const next = typeof body.new_password === "string" ? body.new_password : "";
+    const errors = {};
+    if (!current) errors.current_password = ["is required"];
+    if (typeof next !== "string" || next.length < 8) errors.new_password = ["must be at least 8 characters"];
+    else if (next.length > 128) errors.new_password = ["must be at most 128 characters"];
+    else if (next === current) errors.new_password = ["must differ from the current password"];
+    if (Object.keys(errors).length) {
+      return res.status(422).json({ message: "Validation failed.", errors, code: "validation_failed" });
+    }
+    const row = await userRow(req.user.id);
+    if (!row || !(await bcrypt.compare(current, row.password_hash))) {
+      return res.status(422).json({ message: "Validation failed.", errors: { current_password: ["is incorrect"] }, code: "validation_failed" });
+    }
+    const passwordHash = await bcrypt.hash(next, 10);
+    await db.run("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", [passwordHash, nowIso(), req.user.id]);
+    await db.run("DELETE FROM tokens WHERE user_id = ? AND token_hash <> ?", [req.user.id, sha256(req.rawToken)]);
+    res.json({ message: "Password changed. Other sessions were signed out." });
   }));
 
   r.patch("/", rateLimit(), ah(async (req, res) => {

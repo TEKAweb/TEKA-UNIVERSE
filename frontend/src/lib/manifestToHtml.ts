@@ -4,8 +4,8 @@
  * export (static) and the code view (round-trips via data-teka-id markers).
  */
 
-import { BREAKPOINTS, BREAKPOINT_MAX_WIDTH } from "./manifest";
-import type { Block, BlockStyles, Manifest, Page, Theme } from "./manifest";
+import { BREAKPOINTS, BREAKPOINT_MAX_WIDTH, PRIMITIVE_TYPES, TOKEN_GROUPS, tokensFor, resolveToken, flattenPage } from "./manifest";
+import type { Block, BlockStyles, DesignTokens, Manifest, Page, Theme, ComponentDef } from "./manifest";
 
 export type RenderMode = "interactive" | "static";
 
@@ -18,6 +18,8 @@ export interface RenderOptions {
   /** URL base prepended to internal page links ("/about" → "<linkBase>/about")
    *  so multi-page sites stay navigable from preview/published URLs. */
   linkBase?: string;
+  /** The whole manifest (needed for component instances); set by renderPage. */
+  manifest?: Manifest;
 }
 
 /* ─────────────────────────── Motion presets (Motion Lab parity) ─────────────────────────── */
@@ -97,17 +99,33 @@ function fontPreload(theme: Theme): string {
   return url ? `<link rel="preload" as="font" type="font/woff2" href="${url}" crossorigin>` : "";
 }
 
-function themeCss(theme: Theme): string {
+/** The palette/font/radius variables follow the design tokens when a token of
+ *  the same role exists, so editing `color.primary` (or `font.display`…) in the
+ *  Design System panel re-themes every element that uses the role. */
+function themeCss(theme: Theme, tokens: DesignTokens): string {
   const p = theme.palette;
+  const color = (name: string, fallback: string) => String(resolveToken(`$color.${name}`, tokens) ?? fallback);
+  const font = (name: string, fallback: string) => String(resolveToken(`$font.${name}`, tokens) ?? fallback);
+  const radius = Number(resolveToken("$radius.md", tokens) ?? theme.radius);
+  const tk = TOKEN_GROUPS.filter((g) => tokens[g]).map((g) =>
+    Object.entries(tokens[g]!).map(([k, v]) => `--tk-${g}-${k.replace(/[^\w-]/g, "")}:${v}`).join(";")).join(";");
   return `:root{
-  --bg:${p.bg};--surface:${p.surface};--text:${p.text};--muted:${p.muted};
-  --accent:${p.accent};--accent2:${p.accent2};--radius:${theme.radius}px;
+  --bg:${color("bg", p.bg)};--surface:${color("surface", p.surface)};--text:${color("text", p.text)};--muted:${color("muted", p.muted)};
+  --accent:${color("primary", p.accent)};--accent2:${color("secondary", p.accent2)};--radius:${radius}px;
+  ${tk}
   --line:${p.mode === "dark" ? "rgba(255,255,255,.09)" : "rgba(0,0,0,.09)"};
   --card:${p.mode === "dark" ? p.surface : "#fff"};
 }
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:'${theme.fonts.body}',system-ui,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
-h1,h2,h3,.tk-display{font-family:'${theme.fonts.display}',system-ui,sans-serif;line-height:1.15;letter-spacing:-0.01em}
+body{background:var(--bg);color:var(--text);font-family:'${font("body", theme.fonts.body)}',system-ui,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+h1,h2,h3,.tk-display{font-family:'${font("display", theme.fonts.display)}',system-ui,sans-serif;line-height:1.15;letter-spacing:-0.01em}
+.tk-container{display:var(--disp,flex);flex-direction:var(--fd,column);justify-content:var(--jc,flex-start);align-items:var(--ai,stretch);flex-wrap:var(--fw,nowrap);gap:var(--gap,0px);grid-template-columns:var(--gtc,none);width:100%}
+.tk-heading{font-size:var(--fs,clamp(26px,3.6vw,40px));font-weight:var(--fwt,700);line-height:var(--lh,1.15)}
+.tk-text{font-size:var(--fs,17px);color:var(--tc,var(--muted));line-height:var(--lh,1.6)}
+.tk-image{overflow:hidden;border-radius:var(--br,calc(var(--radius) * .6));background:var(--surface)}
+.tk-image img{width:100%;height:100%;object-fit:cover;display:block}
+.tk-image .tk-image-ph{width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 35%,var(--surface)),var(--surface))}
+.tk-block[data-teka-instance]{outline-offset:-1px}
 a{color:inherit;text-decoration:none}
 img{max-width:100%;display:block}
 .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
@@ -139,6 +157,7 @@ img{max-width:100%;display:block}
 [data-teka-anim]{opacity:0}
 [data-teka-anim].tk-in{animation-fill-mode:both;opacity:1}
 [data-teka-id]{position:relative}
+.tk-primitive{position:relative}
 .tk-block-label{position:absolute;top:6px;inset-inline-start:6px;font:600 10px/1.6 ui-monospace,monospace;background:var(--accent);color:#fff;padding:2px 8px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .15s;z-index:9}
 html[dir="rtl"] .tk-block-label{inset-inline-start:auto;inset-inline-end:6px}
 /* ── Iran-native: floating actions ───────────────────────────── */
@@ -206,6 +225,12 @@ function interactiveCss(): string {
 .tk-block-hidden{outline:1.5px dashed color-mix(in srgb,var(--muted) 60%,transparent);outline-offset:-2px;background:color-mix(in srgb,var(--muted) 6%,transparent)!important;min-height:44px}
 .tk-drag-over-top{box-shadow:inset 0 3px 0 0 var(--accent2)}
 .tk-drag-over-bottom{box-shadow:inset 0 -3px 0 0 var(--accent2)}
+.tk-drag-over-into{outline:2px dashed var(--accent2)!important;outline-offset:-6px}
+/* alignment guides + spacing labels (drawn during a drag by the bridge) */
+.tk-guide{position:fixed;z-index:2147483647;pointer-events:none;background:var(--accent2)}
+.tk-guide-v{width:1px;top:0;bottom:0}
+.tk-guide-h{height:1px;left:0;right:0}
+.tk-gap{position:fixed;z-index:2147483647;pointer-events:none;font:600 10px/1.4 ui-monospace,monospace;background:var(--accent2);color:#fff;padding:1px 5px;border-radius:4px;transform:translate(-50%,-50%)}
 .tk-handle{position:absolute;z-index:5;width:12px;height:12px;background:#fff;border:1.5px solid var(--accent);border-radius:2px;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .tk-handle-e{top:50%;right:-6px;margin-top:-6px;cursor:ew-resize}
 .tk-handle-s{bottom:-6px;left:50%;margin-left:-6px;cursor:ns-resize}
@@ -255,6 +280,40 @@ function bridgeScript(): string {
     var id=el.getAttribute('data-teka-id');
     post({type:'select',id:id,additive:!!additive});
   }
+  /* ── drag helpers: the dragged element, marks on other nodes, alignment guides, spacing labels ── */
+  var DRAG=null;
+  function dragging(){return DRAG}
+  document.addEventListener('dragstart',function(e){var t=e.target.closest?e.target.closest('[data-teka-id]'):null;DRAG=t?t.getAttribute('data-teka-id'):null},true);
+  function clearDragMarks(except){Array.prototype.forEach.call(document.querySelectorAll('[data-teka-id]'),function(x){if(x!==except)x.classList.remove('tk-drag-over-top','tk-drag-over-bottom','tk-drag-over-into')})}
+  var GUIDES=[];
+  function clearGuides(){GUIDES.forEach(function(g){g.remove()});GUIDES=[]}
+  function guide(kind,x,y,len){
+    var g=document.createElement('div');g.className='tk-guide tk-guide-'+kind;
+    if(kind==='v'){g.style.left=x+'px';g.style.top=y+'px';g.style.height=len+'px';g.style.bottom='auto'}
+    else{g.style.top=y+'px';g.style.left=x+'px';g.style.width=len+'px';g.style.right='auto'}
+    document.body.appendChild(g);GUIDES.push(g);
+  }
+  function gapLabel(x,y,text){var g=document.createElement('div');g.className='tk-gap';g.style.left=x+'px';g.style.top=y+'px';g.textContent=text;document.body.appendChild(g);GUIDES.push(g)}
+  /* Alignment guides: the pointer snaps (visually) to the edges/centres of the target's siblings;
+     a spacing label shows the gap between the two neighbouring edges. */
+  function showGuides(target,ev){
+    clearGuides();
+    var parent=target.parentElement;if(!parent)return;
+    var tr=target.getBoundingClientRect();
+    var sibs=Array.prototype.filter.call(parent.children,function(c){return c!==target&&c.hasAttribute&&c.hasAttribute('data-teka-id')});
+    var tol=6;
+    sibs.forEach(function(s){
+      var r=s.getBoundingClientRect();
+      [[r.left,'edge'],[r.right,'edge'],[(r.left+r.right)/2,'center']].forEach(function(gx){
+        if(Math.abs(ev.clientX-gx[0])<tol){guide('v',gx[0],Math.min(r.top,tr.top),Math.abs(Math.max(r.bottom,tr.bottom)-Math.min(r.top,tr.top)));
+          var gap=null;if(Math.abs(r.bottom-tr.top)<400&&r.bottom<=tr.top)gap=Math.round(tr.top-r.bottom);else if(Math.abs(tr.bottom-r.top)<400&&tr.bottom<=r.top)gap=Math.round(r.top-tr.bottom);
+          if(gap!==null)gapLabel(gx[0],(r.bottom<=tr.top?(r.bottom+tr.top)/2:(tr.bottom+r.top)/2),gap+'px');}
+      });
+      [[r.top,'edge'],[r.bottom,'edge'],[(r.top+r.bottom)/2,'center']].forEach(function(gy){
+        if(Math.abs(ev.clientY-gy[0])<tol)guide('h',Math.min(r.left,tr.left),gy[0],Math.abs(Math.max(r.right,tr.right)-Math.min(r.left,tr.left)));
+      });
+    });
+  }
   function hook(el){
     labelFor(el);
     var locked=el.hasAttribute('data-teka-locked');
@@ -270,11 +329,30 @@ function bridgeScript(): string {
         t.addEventListener('keydown',function(ev){if(ev.key==='Escape'||(ev.key==='Enter'&&!ev.shiftKey&&t.tagName!=='TEXTAREA')){ev.preventDefault();t.blur()}});
       });
       el.setAttribute('draggable','true');
-      el.addEventListener('dragstart',function(e){e.dataTransfer.setData('text/plain',el.getAttribute('data-teka-id'));e.style.opacity='.4'});
-      el.addEventListener('dragend',function(){e.style.opacity=''});
-      el.addEventListener('dragover',function(e){e.preventDefault();var r=el.getBoundingClientRect();var before=(e.clientY-r.top)<r.height/2;el.classList.toggle('tk-drag-over-top',before);el.classList.toggle('tk-drag-over-bottom',!before)});
-      el.addEventListener('dragleave',function(){el.classList.remove('tk-drag-over-top','tk-drag-over-bottom')});
-      el.addEventListener('drop',function(e){e.preventDefault();var from=e.dataTransfer.getData('text/plain');var to=el.getAttribute('data-teka-id');var r=el.getBoundingClientRect();var position=(e.clientY-r.top)<r.height/2?'before':'after';el.classList.remove('tk-drag-over-top','tk-drag-over-bottom');if(from&&to&&from!==to)post({type:'reorder',fromId:from,toId:to,position:position})});
+      el.addEventListener('dragstart',function(e){e.dataTransfer.setData('text/plain',el.getAttribute('data-teka-id'));e.dataTransfer.effectAllowed='move';e.style.opacity='.4';e.stopPropagation()});
+      el.addEventListener('dragend',function(e){el.style.opacity='';clearGuides();clearDragMarks()});
+      /* drop zone: middle band of a container = "into", otherwise before / after (innermost node wins) */
+      function zoneOf(e){
+        var r=el.getBoundingClientRect(),y=e.clientY-r.top,x=e.clientX-r.left;
+        var into=el.classList.contains('tk-container')||el.querySelector('[data-teka-id]');
+        var mid=(y>r.height*.3&&y<r.height*.7)&&(into||x>r.width*.3&&x<r.width*.7);
+        return mid&&into?'into':(y<r.height/2?'before':'after');
+      }
+      function mark(zone){
+        el.classList.toggle('tk-drag-over-top',zone==='before');el.classList.toggle('tk-drag-over-bottom',zone==='after');el.classList.toggle('tk-drag-over-into',zone==='into');
+      }
+      el.addEventListener('dragover',function(e){
+        var from=dragging();if(!from||from===el.getAttribute('data-teka-id'))return;
+        e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='move';
+        var z=zoneOf(e);mark(z);clearDragMarks(el);showGuides(el,e);
+      });
+      el.addEventListener('dragleave',function(){el.classList.remove('tk-drag-over-top','tk-drag-over-bottom','tk-drag-over-into');clearGuides()});
+      el.addEventListener('drop',function(e){
+        e.preventDefault();e.stopPropagation();
+        var from=e.dataTransfer.getData('text/plain')||dragging(),to=el.getAttribute('data-teka-id'),position=zoneOf(e);
+        el.classList.remove('tk-drag-over-top','tk-drag-over-bottom','tk-drag-over-into');clearGuides();
+        if(from&&to&&from!==to)post({type:'reorder',fromId:from,toId:to,position:position});
+      });
     }
     el.addEventListener('contextmenu',function(e){e.preventDefault();e.stopPropagation();post({type:'context',id:el.getAttribute('data-teka-id'),x:e.clientX,y:e.clientY})});
   }
@@ -586,7 +664,35 @@ function renderEnamad(b: Block): string {
 </div>`;
 }
 
-const RENDERERS: Record<Block["type"], (b: Block, t: Theme, o?: RenderOptions) => string> = {
+/* ─────────────────────────── v5 · primitives ─────────────────────────── */
+
+function renderContainer(): string { return ""; }
+
+function renderHeading(b: Block, _t: Theme, _o?: RenderOptions, ctx?: RenderCtx): string {
+  const level = /^1|2|3|4|5|6$/.test(String(b.props.level ?? "2")) ? String(b.props.level) : "2";
+  const text = ctx ? bindProps(b.props.headline, ctx) : esc(b.props.headline);
+  return `<h${level} class="tk-heading tk-display" data-teka-text="headline" style="margin:0">${text}</h${level}>`;
+}
+function renderText(b: Block, _t: Theme, _o?: RenderOptions, ctx?: RenderCtx): string {
+  const text = ctx ? bindProps(b.props.subline, ctx) : esc(b.props.subline);
+  return `<p class="tk-text" data-teka-text="subline" style="margin:0">${text}</p>`;
+}
+function renderButton(b: Block, _t: Theme, o?: RenderOptions, ctx?: RenderCtx): string {
+  const label = ctx ? bindProps(b.props.cta, ctx) : esc(b.props.cta);
+  const href = pageHref(b.props.href ?? "#", o?.linkBase);
+  return `<a href="${href}" class="tk-btn tk-primary" data-teka-text="cta" style="align-self:flex-start">${label}</a>`;
+}
+function renderImage(b: Block, _t: Theme, _o?: RenderOptions, ctx?: RenderCtx): string {
+  const src = String(ctx ? bindProps(b.props.imageUrl, ctx) : (b.props.imageUrl ?? "")).trim();
+  const alt = ctx ? bindProps(b.props.headline, ctx) : esc(b.props.headline);
+  return src
+    ? `<img src="${esc(src)}" alt="${alt}" loading="lazy" data-teka-img="imageUrl" />`
+    : `<div class="tk-image-ph" title="image placeholder"></div>`;
+}
+
+const RENDERERS: Record<Block["type"], (b: Block, t: Theme, o?: RenderOptions, ctx?: RenderCtx) => string> = {
+  container: renderContainer, heading: renderHeading, text: renderText, button: renderButton, image: renderImage,
+  component: () => "",
   nav: renderNav, hero: renderHero, logos: renderLogos, features: renderFeatures, stats: renderStats,
   testimonials: renderTestimonials, cta: renderCta, about: renderAbout, gallery: renderGallery,
   pricing: renderPricing, faq: renderFaq, team: renderTeam, bloglist: renderBlog, contact: renderContact,
@@ -601,29 +707,57 @@ const RENDERERS: Record<Block["type"], (b: Block, t: Theme, o?: RenderOptions) =
 const STYLE_VARS: Record<string, string> = {
   paddingY: "--py", paddingX: "--px", maxWidth: "--mw", minHeight: "--mh", marginTop: "--mt", marginBottom: "--mb",
   opacity: "--op", radius: "--br", border: "--bd", shadow: "--sh", background: "--bg", textColor: "--tc", textAlign: "--ta", align: "--ta",
+  /* v5 · layout, size, typography */
+  direction: "--fd", justify: "--jc", alignItems: "--ai", wrap: "--fw", gap: "--gap", width: "--w", height: "--hgt",
+  fontFamily: "--ff", fontSize: "--fs", fontWeight: "--fwt", lineHeight: "--lh", letterSpacing: "--ls",
 };
-const PX_KEYS = new Set(["paddingY", "paddingX", "maxWidth", "minHeight", "marginTop", "marginBottom", "radius"]);
+const PX_KEYS = new Set(["paddingY", "paddingX", "maxWidth", "minHeight", "marginTop", "marginBottom", "radius", "gap", "width", "height", "fontSize"]);
+const LINEAR_KEYS = new Set(["lineHeight", "letterSpacing"]);
 
-function styleVars(styles: Partial<BlockStyles>): string {
+/** One style entry → its CSS variable. Token references ("$group.name") resolve
+ *  to the token's current value; a dangling reference emits nothing so the
+ *  element falls back to the inherited default instead of breaking. */
+function styleVar(key: string, raw: string | number | undefined, tokens: DesignTokens): string | null {
+  const name = STYLE_VARS[key];
+  if (!name || raw === undefined || raw === "") return null;
+  if (key === "columns") {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 2) return null;
+    return `${name}:${Math.round(n)}`;
+  }
+  const value = resolveToken(raw, tokens);
+  if (value === undefined) return null;
+  if (PX_KEYS.has(key)) return `${name}:${Number(value)}px`;
+  if (LINEAR_KEYS.has(key)) return `${name}:${Number(value)}`;
+  return `${name}:${String(value)}`;
+}
+
+function styleVars(styles: Partial<BlockStyles>, tokens: DesignTokens): string {
   const parts: string[] = [];
-  for (const [key, value] of Object.entries(styles)) {
-    const v = STYLE_VARS[key];
-    if (!v || value === undefined || value === "") continue;
-    parts.push(`${v}:${PX_KEYS.has(key) ? `${Number(value)}px` : String(value)}`);
+  for (const [key, raw] of Object.entries(styles)) {
+    const part = styleVar(key, raw, tokens);
+    if (part) parts.push(part);
+  }
+  // grid vs flex is a display switch driven by the presence of `columns`
+  if (styles.columns !== undefined && styles.columns !== null) {
+    const n = Number(resolveToken(styles.columns, tokens));
+    if (Number.isFinite(n) && n >= 2) parts.push(`--gtc:repeat(${Math.round(n)},minmax(0,1fr))`, "--disp:grid");
+  } else if (styles.direction !== undefined || styles.justify !== undefined || styles.gap !== undefined) {
+    parts.push("--disp:flex");
   }
   return parts.join(";");
 }
 
 /** Wrapper rule fed by the variables above; every default is a no-op. */
-const BLOCK_STYLE_CSS = `[data-teka-id]{background:var(--bg,transparent);opacity:var(--op,1);border-radius:var(--br,0);border:var(--bd,none);box-shadow:var(--sh,none);min-height:var(--mh,0);margin-block:var(--mt,0) var(--mb,0);text-align:var(--ta,inherit);color:var(--tc,inherit);max-width:var(--mw,none);margin-inline:auto}`;
+const BLOCK_STYLE_CSS = `[data-teka-id]{background:var(--bg,transparent);opacity:var(--op,1);border-radius:var(--br,0);border:var(--bd,none);box-shadow:var(--sh,none);min-height:var(--mh,0);margin-block:var(--mt,0) var(--mb,0);text-align:var(--ta,inherit);color:var(--tc,inherit);max-width:var(--mw,none);margin-inline:auto;width:var(--w,auto);height:var(--hgt,auto);font-family:var(--ff,inherit);font-size:var(--fs,inherit);font-weight:var(--fwt,inherit);line-height:var(--lh,inherit);letter-spacing:var(--ls,inherit)}`;
 
 /** Breakpoint overrides are emitted as media queries that only re-declare the
  *  overridden variables — the desktop (base) values stay untouched. */
-function responsiveCss(b: Block, cssAcc: string[]): void {
-  const sel = `[data-teka-id="${b.id}"]`;
+function responsiveCss(b: Block, cssAcc: string[], tokens: DesignTokens, idOverride?: string): void {
+  const sel = `[data-teka-id="${idOverride ?? b.id}"]`;
   for (const bp of BREAKPOINTS) {
     const overrides = b.responsive?.[bp];
-    const vars = overrides ? styleVars(overrides) : "";
+    const vars = overrides ? styleVars(overrides, tokens) : "";
     const hide = b.hiddenOn?.includes(bp);
     if (!vars && !hide) continue;
     const rules: string[] = [];
@@ -633,11 +767,101 @@ function responsiveCss(b: Block, cssAcc: string[]): void {
   }
 }
 
-function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssAcc: string[]): string {
+/* ─────────────────────────── v5 · render context ─────────────────────────── */
+
+interface RenderCtx {
+  tokens: DesignTokens;
+  /** Set while rendering the definition tree of a component instance. */
+  instance?: { node: Block; def: ComponentDef; props: Record<string, string> };
+}
+
+/** `{{key}}` placeholders inside a component definition receive the instance's property values. */
+function bindProps(text: unknown, ctx: RenderCtx): string {
+  if (!ctx.instance || typeof text !== "string") return esc(text);
+  const values = ctx.instance.props;
+  return esc(text.replace(/\{\{(\w+)\}\}/g, (m, key: string) => (key in values ? String(values[key]) : m)));
+}
+
+const INSTANCE_SEP = "::";
+/** Canvas id of a definition node rendered inside an instance. */
+export function instanceNodeId(instanceId: string, defNodeId: string): string { return `${instanceId}${INSTANCE_SEP}${defNodeId}`; }
+export function parseInstanceId(id: string): { instanceId: string; defNodeId: string } | null {
+  const i = id.indexOf(INSTANCE_SEP);
+  return i > 0 ? { instanceId: id.slice(0, i), defNodeId: id.slice(i + INSTANCE_SEP.length) } : null;
+}
+
+/** Definition node + instance overrides merged into one effective node for rendering. */
+function effectiveInstanceNode(defNode: Block, ctx: RenderCtx): Block {
+  const inst = ctx.instance!;
+  const ov = inst.node.overrides?.[defNode.id];
+  const variantStyles = defNode.id === inst.def.root.id && inst.node.variant ? inst.def.variants?.find((v) => v.name === inst.node.variant)?.styles : undefined;
+  const styles = { ...defNode.styles, ...(variantStyles ?? {}), ...(ov?.styles ?? {}) };
+  const responsive: NonNullable<Block["responsive"]> = {};
+  for (const bp of BREAKPOINTS) {
+    const merged = { ...(defNode.responsive?.[bp] ?? {}), ...(ov?.responsive?.[bp] ?? {}) };
+    if (Object.keys(merged).length) responsive[bp] = merged;
+  }
+  const hiddenOn = [...(defNode.hiddenOn ?? [])];
+  const { _hidden, ...rest } = ov?.props ?? {};
+  return { ...defNode, props: { ...defNode.props, ...rest }, styles, responsive: Object.keys(responsive).length ? responsive : undefined, hiddenOn: hiddenOn.length ? hiddenOn : undefined, hidden: defNode.hidden || _hidden === true };
+}
+
+function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssAcc: string[], ctx: RenderCtx, canvasId: string = b.id): string {
+  /* ── component instance: the instance wrapper IS the definition root's box ── */
+  if (b.type === "component") {
+    const def = opts.manifest?.components?.find((c) => c.id === b.ref);
+    if (!def) {
+      // dangling reference: visible on the canvas so it can be fixed, absent from the published site
+      if (opts.mode !== "interactive") return "";
+      return `<div data-teka-id="${canvasId}" class="tk-block tk-block-hidden" role="group" aria-label="missing component">⚠ ${esc(b.name || b.ref || "component")}</div>`;
+    }
+    if (b.hidden) {
+      if (opts.mode !== "interactive") return "";
+      return `<div data-teka-id="${canvasId}" class="tk-block tk-block-hidden" role="group" aria-label="hidden block">${esc(b.name || def.name)}</div>`;
+    }
+    const values: Record<string, string> = {};
+    for (const p of def.props ?? []) values[p.key] = String(b.props?.[p.key] ?? p.defaultValue ?? "");
+    const ictx: RenderCtx = { tokens: { ...ctx.tokens, ...def.tokens }, instance: { node: b, def, props: values } };
+    const root = effectiveInstanceNode(def.root, ictx);
+    // definition root (+ variant + root override) ← instance wrapper styles win
+    const merged: Block = {
+      ...root,
+      id: b.id,
+      ref: b.ref,
+      name: b.name ?? def.name,
+      locked: b.locked,
+      styles: { ...root.styles, ...b.styles },
+      responsive: mergeResponsive(root.responsive, b.responsive),
+      hiddenOn: [...new Set([...(root.hiddenOn ?? []), ...(b.hiddenOn ?? [])])],
+    };
+    return renderNodeContent(merged, theme, opts, cssAcc, ictx, canvasId, b.type);
+  }
+  // definition nodes rendered inside an instance carry the instance's overrides
+  const effective = ctx.instance ? effectiveInstanceNode(b, ctx) : b;
+  return renderNodeContent(effective, theme, opts, cssAcc, ctx, canvasId, b.type);
+}
+
+function mergeResponsive(a: Block["responsive"], b: Block["responsive"]): Block["responsive"] {
+  const out: NonNullable<Block["responsive"]> = {};
+  for (const bp of BREAKPOINTS) {
+    const merged = { ...(a?.[bp] ?? {}), ...(b?.[bp] ?? {}) };
+    if (Object.keys(merged).length) out[bp] = merged;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Renders one node (its own template, children and responsive rules) under a canvas id. */
+function renderNodeContent(b: Block, theme: Theme, opts: Required<RenderOptions>, cssAcc: string[], ctx: RenderCtx, canvasId: string, wrapperType: Block["type"] = b.type): string {
   const renderer = RENDERERS[b.type] ?? renderCta;
-  const inner = renderer(b, theme, opts);
-  responsiveCss(b, cssAcc);
-  const styleAttr = b.styles && Object.keys(b.styles).length ? ` style="${styleVars(b.styles)}"` : "";
+  const inner = renderer(b, theme, opts, ctx);
+  responsiveCss(b, cssAcc, ctx.tokens, canvasId);
+  const styleAttr = b.styles && Object.keys(b.styles).length ? ` style="${styleVars(b.styles, ctx.tokens)}"` : "";
+  const kids = Array.isArray(b.children) ? b.children.filter((c) => c && typeof c === "object") : [];
+  // nodes inside an instance are addressed as "<instanceId>::<definitionNodeId>"
+  const childrenHtml = kids.map((child) => {
+    const childId = ctx.instance ? instanceNodeId(ctx.instance.node.id, child.id) : child.id;
+    return renderBlock(child, theme, opts, cssAcc, ctx, childId);
+  }).join("");
 
   if (b.animation) {
     const preset = presetByKey(b.animation);
@@ -647,7 +871,7 @@ function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssA
       const kfName = `tk_${b.id.replace(/[^a-zA-Z0-9_]/g, "")}`;
       const kf = a.keyframes.replace(/@keyframes tk[A-Za-z]+/, `@keyframes ${kfName}`);
       if (opts.mode === "interactive") {
-        cssAcc.push(kf, `[data-teka-id="${b.id}"].tk-in{animation:${kfName} ${a.duration}ms ${a.easing} ${a.delay}ms both}`);
+        cssAcc.push(kf, `[data-teka-id="${canvasId}"].tk-in{animation:${kfName} ${a.duration}ms ${a.easing} ${a.delay}ms both}`);
       } else {
         cssAcc.push(kf, `.anim-${b.id}{animation:${kfName} ${a.duration}ms ${a.easing} ${a.delay}ms both}`);
       }
@@ -655,25 +879,35 @@ function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssA
   }
 
   if (b.hidden) {
-    // a hidden block is omitted from the published site; on the canvas it stays
-    // selectable as a dashed placeholder so it can be shown again
+    // a hidden block is omitted from the published site (together with its subtree);
+    // on the canvas it stays selectable as a dashed placeholder so it can be shown again
     if (opts.mode !== "interactive") return "";
-    return `<div data-teka-id="${b.id}" class="tk-block tk-block-hidden" role="group" aria-label="hidden block">${esc(b.name || b.type)}</div>`;
+    return `<div data-teka-id="${canvasId}" class="tk-block tk-block-hidden" role="group" aria-label="hidden block">${esc(b.name || b.type)}</div>`;
   }
+  const isContainer = wrapperType === "container" || (b.type === "container");
+  const content = isContainer ? childrenHtml : `${inner}${kids.length ? `<div class="tk-children" style="display:flex;flex-direction:column;gap:var(--gap,0px)">${childrenHtml}</div>` : ""}`;
+  // "inside an instance" = addressed through an instance id that is not the instance wrapper itself
+  const isInstanceNode = !!ctx.instance && canvasId !== ctx.instance.node.id;
+  const nested = ctx.instance ? ' data-teka-instance="1"' : "";
 
   if (opts.mode === "interactive") {
-    const sel = opts.selectedIds?.includes(b.id) ? " tk-canvas-selected" : "";
-    return `<div data-teka-id="${b.id}"${b.locked ? ' data-teka-locked="1"' : ""} data-teka-anim="${b.animation ? b.animation : ""}"${styleAttr} class="tk-block${sel}" role="group" aria-label="${esc(b.type)} block">${inner}</div>`;
+    const sel = opts.selectedIds?.includes(canvasId) ? " tk-canvas-selected" : "";
+    const primitive = wrapperType === "container" || b.type === "container" ? " tk-container" : PRIMITIVE_TYPES.includes(b.type) ? " tk-primitive" : "";
+    const comp = wrapperType === "component" ? ` data-teka-component="${esc(b.ref ?? "")}"` : "";
+    return `<div data-teka-id="${canvasId}"${comp}${b.locked ? ' data-teka-locked="1"' : ""}${nested} data-teka-anim="${b.animation ? b.animation : ""}"${styleAttr} class="tk-block${primitive}${sel}" role="group" aria-label="${esc(b.type)} block">${content}</div>`;
   }
   // static mode keeps data-teka-id markers so the code view can round-trip edits
-  if (b.animation) return `<div data-teka-id="${b.id}" class="anim-${b.id}"${styleAttr}>${inner}</div>`;
-  return `<div data-teka-id="${b.id}"${styleAttr}>${inner}</div>`;
+  const idAttr = isInstanceNode ? "" : ` data-teka-id="${b.id}"`;
+  if (b.animation) return `<div${idAttr} class="anim-${b.id}"${styleAttr}>${content}</div>`;
+  return `<div${idAttr}${styleAttr}>${content}</div>`;
 }
 
 export function renderPage(page: Page, manifest: Manifest, options: RenderOptions = {}): string {
-  const opts: Required<RenderOptions> = { mode: "interactive", selectedId: null, selectedIds: [], showSelection: true, linkBase: "", ...options };
+  const opts: Required<RenderOptions> = { mode: "interactive", selectedId: null, selectedIds: [], showSelection: true, linkBase: "", manifest, ...options };
+  const tokens = tokensFor(manifest, page);
+  const ctx: RenderCtx = { tokens };
   const css: string[] = [];
-  const body = page.blocks.map((b) => renderBlock(b, manifest.theme, opts, css)).join("\n");
+  const body = (page.blocks ?? []).map((b) => renderBlock(b, manifest.theme, opts, css, ctx)).join("\n");
   const isInteractive = opts.mode === "interactive";
   const dir = manifest.theme.dir ?? "ltr";
   const lang = dir === "rtl" ? "fa" : "en";
@@ -686,7 +920,7 @@ export function renderPage(page: Page, manifest: Manifest, options: RenderOption
 <title>${esc(page.name)}</title>
 ${fontPreload(manifest.theme)}${fontLink(manifest.theme)}
 <style>
-${themeCss(manifest.theme)}
+${themeCss(manifest.theme, tokens)}
 ${BLOCK_STYLE_CSS}
 ${isInteractive ? interactiveCss() : ""}
 ${css.join("\n")}
@@ -696,7 +930,7 @@ ${css.join("\n")}
 <body>
 ${body}
 ${isInteractive ? bridgeScript() : ""}
-${page.blocks.some((b) => b.type === "contactForm") ? contactFormScript() : ""}
+${flattenPage(page).some((b) => b.type === "contactForm") ? contactFormScript() : ""}
 </body>
 </html>`;
 }

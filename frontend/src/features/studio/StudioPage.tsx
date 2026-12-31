@@ -47,6 +47,7 @@ export default function StudioPage() {
   const [logs, setLogs] = useState<StudioLogEntry[]>(() => [makeLog("TEKA Studio console ready")]);
   const [codeOpen, setCodeOpen] = useState(false);
   const hiddenPanels = useEditor((s) => s.hiddenPanels);
+  const editingComponentId = useEditor((s) => s.editingComponentId);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -151,6 +152,10 @@ export default function StudioPage() {
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       if (mod && key === "d") { e.preventDefault(); ed.duplicateSelected(); return; }
+      /* v5 · tree moves: Alt+↑/↓ reorder among siblings, Alt+←/→ move into / out of a container (mirrored in RTL) */
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") && ed.selectedId) {
+        e.preventDefault(); ed.keyboardMove(ed.selectedId, e.key as "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight"); return;
+      }
       if (mod && key === "c") { if (ed.selectedIds.length) { e.preventDefault(); ed.copySelected(); } return; }
       if (mod && key === "v") { e.preventDefault(); ed.paste(); return; }
       if (mod && key === "a") { e.preventDefault(); ed.selectAll(); return; }
@@ -272,6 +277,12 @@ export default function StudioPage() {
         saving={saving}
         onSave={() => { void saveRef.current(); }}
       />
+      {editingComponentId ? (
+        <div role="status" className="flex h-8 shrink-0 items-center gap-2 border-b border-violet/40 bg-violet/10 px-3 text-xs text-ink">
+          <span className="min-w-0 flex-1 truncate">{t("studio.components.editing", { name: useEditor.getState().manifest?.components?.find((c) => c.id === editingComponentId)?.name ?? "" })}</span>
+          <Button variant="outline" size="sm" className="h-6 shrink-0 text-2xs" onClick={() => useEditor.getState().setEditingComponent(null)}>{t("studio.components.doneEditing")}</Button>
+        </div>
+      ) : null}
       <motion.div
         className="min-h-0 flex-1"
         initial="hidden"

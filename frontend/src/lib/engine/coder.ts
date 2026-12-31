@@ -237,6 +237,7 @@ function blockRole(b: Block, fa: boolean): string {
     telegram: ["دکمه شناور تلگرام", "floating Telegram action"],
     contactForm: ["فرم هوشمند تماس با ارسال به واتساپ یا تلگرام", "smart contact form routed to WhatsApp or Telegram"],
     enamad: ["نشان اعتماد الکترونیکی (اینماد)", "Enamad trust badge"],
+  container: ["کانتینر", "Container"], heading: ["تیتر", "Heading"], text: ["متن", "Text"], button: ["دکمه", "Button"], image: ["تصویر", "Image"], component: ["کامپوننت", "Component"],
   };
   const [faText, enText] = roles[b.type];
   const base = fa ? faText : enText;

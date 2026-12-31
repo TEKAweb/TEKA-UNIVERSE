@@ -40,7 +40,7 @@ function defaultOf(type) {
  */
 export function applyOps(manifest, ops) {
   const used = new Set();
-  for (const p of manifest.pages) for (const b of p.blocks) used.add(b.id);
+  for (const p of manifest.pages) for (const b of p.blocks) (function collect(n) { used.add(n.id); if (Array.isArray(n.children)) n.children.forEach(collect); })(b);
   const applied = [];
   const skipped = [];
 

@@ -32,6 +32,8 @@ export class ApiError extends Error implements ApiErrorShape {
 
 const BASE = (import.meta.env?.VITE_API_URL as string | undefined) ?? "/api/v1";
 const TOKEN_KEY = "teka.token";
+/** Fired when the server rejected the stored session (401 token_invalid). */
+export const TEKA_UNAUTHORIZED_EVENT = "teka:unauthorized";
 
 function token(): string | null {
   try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
@@ -70,6 +72,13 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 8000
       code = body.code;
       errors = body.errors;
     } catch { /* keep defaults */ }
+    /* A rejected session token signs the user out everywhere at once: the token
+       is dropped and the auth store (which listens for this event) resets, so
+       the app routes to sign-in instead of showing failing requests. */
+    if (res.status === 401 && (code === "token_invalid" || code === "unauthenticated") && token()) {
+      try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ }
+      window.dispatchEvent(new Event(TEKA_UNAUTHORIZED_EVENT));
+    }
     throw new ApiError(res.status, message, code, errors);
   }
   return (await res.json()) as T;
@@ -95,6 +104,22 @@ export const api = {
     const p = await request<AuthPayload>("/auth/register", { method: "POST", body: JSON.stringify({ name, email, password, password_confirmation: password, locale: getLocale() }) });
     setToken(p.token);
     return p;
+  },
+  /* ── account recovery (v5) ── */
+  async forgotPassword(email: string): Promise<{ message: string; code: string }> {
+    return request("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) });
+  },
+  async resetPassword(token: string, password: string): Promise<AuthPayload & { message: string }> {
+    return request("/auth/password/reset", { method: "POST", body: JSON.stringify({ token, password }) });
+  },
+  async changePassword(currentPassword: string, newPassword: string): Promise<{ message: string }> {
+    return request("/me/password", { method: "POST", body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) });
+  },
+  async resendVerification(): Promise<{ message: string; email_verified: boolean; delivered?: boolean }> {
+    return request("/auth/email/resend", { method: "POST" });
+  },
+  async verifyEmail(token: string): Promise<{ message: string; email_verified: boolean; user?: User }> {
+    return request("/auth/email/verify", { method: "POST", body: JSON.stringify({ token }) });
   },
   async login(email: string, password: string): Promise<AuthPayload> {
     const p = await request<AuthPayload>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });

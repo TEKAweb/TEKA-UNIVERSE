@@ -466,4 +466,19 @@ CREATE INDEX IF NOT EXISTS idx_rate_reset ON rate_limits(reset_at)`,
 
   /* Telegram/WhatsApp contact channels for generated sites (secret at rest) */
   tableStep("021_contact_channels_table", CONTACT_CHANNELS_TABLE),
+
+  /* ══ v5 · authentication completion ═════════════════════════════════════ */
+
+  /* Single-use account-action tokens (password reset, email verification):
+     only the SHA-256 of the token is stored; one row per issued token. */
+  tableStep("022_auth_action_tokens", `CREATE TABLE IF NOT EXISTS auth_action_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+)`),
+  colStep("022b_users_email_verified_at", "users", "email_verified_at", "TEXT"),
 ];

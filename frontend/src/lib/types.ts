@@ -19,6 +19,8 @@ export interface User {
   /* v1.5 — personalization studio (ui_prefs object; access token never leaves the server) */
   theme_preset: string | null;
   ui_prefs: UiPrefs | null;
+  /** v5 · when the email was confirmed (null = not yet). */
+  email_verified_at: string | null;
 }
 
 export interface Wallet {
