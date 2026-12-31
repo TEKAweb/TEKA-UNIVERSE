@@ -102,9 +102,11 @@ export default function StudioPage() {
           saving: false,
           ...(JSON.stringify(current.manifest) === snapshot ? { dirty: false, lastSavedAt: new Date().toISOString() } : {}),
         });
+        useEditor.setState({ saveError: null });
         pushLog("autosave — canvas persisted", "success");
       } catch (err) {
-        useEditor.setState({ saving: false });
+        // the canvas stays dirty and the status bar shows the failure — never a silent loss
+        useEditor.setState({ saving: false, saveError: errText(err) });
         pushLog(`autosave failed — ${errText(err)}`, "error");
       }
     }, 1500);
@@ -137,6 +139,25 @@ export default function StudioPage() {
   useHotkey({ key: "s", meta: true }, () => { void saveRef.current(); });
   useHotkey({ key: "i", meta: true }, () => setCopilotOpen((v) => !v));
   useHotkey({ key: "k", meta: true }, () => setAiOpen((v) => !v));
+
+  /* editing shortcuts — never while the user is typing in a field or the code
+     editor (native undo/redo/copy must win there) */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping()) return;
+      const ed = useEditor.getState();
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === "d") { e.preventDefault(); ed.duplicateSelected(); return; }
+      if (mod && key === "c") { if (ed.selectedIds.length) { e.preventDefault(); ed.copySelected(); } return; }
+      if (mod && key === "v") { e.preventDefault(); ed.paste(); return; }
+      if (mod && key === "a") { e.preventDefault(); ed.selectAll(); return; }
+      if (!mod && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); ed.removeSelected(); return; }
+      if (!mod && e.key === "Escape") { ed.select(null); return; }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   /* undo / redo — redo must be registered before undo: the undo combo also
      matches Shift variants, so a flag suppresses the duplicate firing. */

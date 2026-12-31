@@ -1,20 +1,28 @@
 import { create } from "zustand";
-import type { Block, BlockType, BlockStyles, Manifest, Page } from "@/lib/manifest";
+import type { Block, BlockType, BlockStyles, Breakpoint, Manifest, Page } from "@/lib/manifest";
 import { createBlock, findBlock, findPage } from "@/lib/manifest";
 import { uid } from "@/lib/utils";
-import { readStudioPrefs, writeStudioPrefs } from "@/features/studio/studioPrefs";
+import { readStudioPrefs, writeStudioPrefs, type StudioPrefs } from "@/features/studio/studioPrefs";
+export { CUSTOM_WIDTH_MIN, CUSTOM_WIDTH_MAX } from "@/features/studio/studioPrefs";
 
 /* Command stack — every mutation pushes an inverse command (real undo/redo). */
 type Command =
   | { do: () => void; undo: () => void; label: string };
 
 export type CanvasMessage =
-  | { type: "select"; id: string | null }
+  | { type: "select"; id: string | null; additive?: boolean }
   | { type: "ready" }
   | { type: "text-edit"; id: string; field: string; value: string }
-  | { type: "reorder"; fromId: string; toId: string; position: "before" | "after" };
+  | { type: "reorder"; fromId: string; toId: string; position: "before" | "after" }
+  | { type: "context"; id: string | null; x: number; y: number }
+  | { type: "resize"; id: string; prop: "maxWidth" | "paddingY"; value: number }
+  | { type: "resize-end"; id: string; prop: "maxWidth" | "paddingY"; value: number | null };
 
-export type DeviceKind = "desktop" | "tablet" | "mobile";
+export type DeviceKind = "desktop" | "laptop" | "tablet" | "mobile" | "custom";
+export type StudioTool = "select" | "hand";
+
+/** Frame widths per device preset; `custom` reads `customWidth`. */
+export const DEVICE_WIDTH: Record<Exclude<DeviceKind, "custom">, number> = { desktop: 1280, laptop: 1024, tablet: 768, mobile: 390 };
 
 interface EditorState {
   projectId: string | null;
@@ -22,10 +30,20 @@ interface EditorState {
   manifest: Manifest | null;
   dirty: boolean;
   saving: boolean;
+  /** Last autosave failure message (null when the canvas is safely persisted). */
+  saveError: string | null;
   selectedId: string | null;
+  /** Every selected block id; `selectedId` is the primary (last selected) one. */
+  selectedIds: string[];
   activePageId: string | null;
   device: DeviceKind;
+  customWidth: number;
   zoom: number;
+  tool: StudioTool;
+  showGrid: boolean;
+  snap: boolean;
+  /** Incremented to ask the canvas to scroll a block into view. */
+  revealRequest: { id: string; n: number } | null;
   past: Command[];
   future: Command[];
   lastSavedAt: string | null;
@@ -33,23 +51,50 @@ interface EditorState {
   open: (projectId: string, projectName: string, manifest: Manifest) => void;
   close: () => void;
 
-  select: (id: string | null) => void;
+  select: (id: string | null, opts?: { additive?: boolean }) => void;
+  selectAll: () => void;
   setActivePage: (pageId: string) => void;
   setDevice: (d: DeviceKind) => void;
+  setCustomWidth: (w: number) => void;
   setZoom: (z: number) => void;
+  setTool: (t: StudioTool) => void;
+  setPrefs: (patch: Partial<Pick<StudioPrefs, "showGrid" | "snap">>) => void;
+  revealBlock: (id: string) => void;
+  setSaveError: (message: string | null) => void;
 
   addBlock: (type: BlockType, at?: number) => void;
   removeBlock: (id: string) => void;
+  removeSelected: () => void;
+  /** Locked blocks are skipped silently. */
+  removeBlockIds: (ids: string[]) => void;
   duplicateBlock: (id: string) => void;
+  duplicateSelected: () => void;
+  duplicateBlockIds: (ids: string[]) => void;
+  copySelected: () => Block[] | null;
+  paste: () => void;
   moveBlock: (fromId: string, toId: string, position: "before" | "after") => void;
+  reorderBlock: (id: string, toIndex: number) => void;
   nudgeBlock: (id: string, dir: -1 | 1) => void;
   updateProps: (id: string, patch: Record<string, unknown>) => void;
-  updateStyles: (id: string, patch: Record<string, unknown>) => void;
+  /** Desktop styles when `bp` is omitted; otherwise only that breakpoint's override. */
+  updateStyles: (id: string, patch: Partial<BlockStyles>, bp?: Breakpoint) => void;
+  /** Removes every override of one breakpoint so the block falls back to desktop. */
+  clearBreakpoint: (id: string, bp: Breakpoint) => void;
+  setHiddenOn: (id: string, bp: Breakpoint, hidden: boolean) => void;
+  setBlockMeta: (id: string, patch: { name?: string; hidden?: boolean; locked?: boolean }) => void;
+  toggleHidden: (ids?: string[]) => void;
+  toggleLocked: (ids?: string[]) => void;
   setBlockAnimation: (id: string, preset: string | undefined, params?: Record<string, number | string>) => void;
   replaceManifest: (next: Manifest, label: string) => void;
   addPage: (name: string) => void;
   renamePage: (pageId: string, name: string) => void;
   removePage: (pageId: string) => void;
+
+  /* Gesture API — live drags (resize handles) must not flood the history:
+     begin once, apply as many transient updates as needed, end with ONE command. */
+  beginGesture: () => void;
+  applyGesture: (mutate: (m: Manifest) => void) => void;
+  endGesture: (label: string) => void;
 
   undo: () => void;
   redo: () => void;
@@ -59,6 +104,9 @@ interface EditorState {
 function clone(m: Manifest): Manifest {
   return JSON.parse(JSON.stringify(m));
 }
+
+/** In-memory clipboard (never persisted): whole block objects with fresh ids on paste. */
+let clipboard: Block[] | null = null;
 
 export const useEditor = create<EditorState>((set, get) => {
   /** commit applies a mutation and records its inverse for undo/redo */
@@ -76,6 +124,14 @@ export const useEditor = create<EditorState>((set, get) => {
     });
   }
 
+  /** Locked blocks never take part in destructive or structural operations. */
+  const unlocked = (ids: string[]): string[] => {
+    const { manifest } = get();
+    if (!manifest) return [];
+    return ids.filter((id) => !findBlock(manifest, id)?.block.locked);
+  };
+
+  let gestureSnapshot: Manifest | null = null;
   // the workspace remembers the last device + zoom across sessions
   const studioPrefs = readStudioPrefs();
 
@@ -85,86 +141,163 @@ export const useEditor = create<EditorState>((set, get) => {
     manifest: null,
     dirty: false,
     saving: false,
+    saveError: null,
     selectedId: null,
+    selectedIds: [],
     activePageId: null,
     device: studioPrefs.device,
+    customWidth: studioPrefs.customWidth,
     zoom: studioPrefs.zoom,
+    tool: "select",
+    showGrid: studioPrefs.showGrid,
+    snap: studioPrefs.snap,
+    revealRequest: null,
     past: [],
     future: [],
     lastSavedAt: null,
 
     open: (projectId, projectName, manifest) =>
-      set({ projectId, projectName, manifest, dirty: false, selectedId: null, activePageId: manifest.pages[0]?.id ?? null, past: [], future: [], lastSavedAt: null }),
-    close: () => set({ projectId: null, projectName: "", manifest: null, dirty: false }),
+      set({ projectId, projectName, manifest, dirty: false, selectedId: null, selectedIds: [], activePageId: manifest.pages[0]?.id ?? null, past: [], future: [], lastSavedAt: null, saveError: null }),
+    close: () => set({ projectId: null, projectName: "", manifest: null, dirty: false, selectedId: null, selectedIds: [] }),
 
-    select: (id) => set({ selectedId: id }),
-    setActivePage: (pageId) => set({ activePageId: pageId, selectedId: null }),
+    select: (id, opts) => {
+      const { manifest } = get();
+      if (id === null) { set({ selectedId: null, selectedIds: [] }); return; }
+      if (!manifest || !findBlock(manifest, id)) return;
+      if (opts?.additive) {
+        const cur = get().selectedIds.includes(id) ? get().selectedIds.filter((x) => x !== id) : [...get().selectedIds, id];
+        set({ selectedIds: cur, selectedId: cur[cur.length - 1] ?? null });
+        return;
+      }
+      set({ selectedId: id, selectedIds: [id] });
+    },
+    selectAll: () => {
+      const { manifest, activePageId } = get();
+      const page = manifest && activePageId ? findPage(manifest, activePageId) : undefined;
+      if (!page) return;
+      const ids = page.blocks.map((b) => b.id);
+      set({ selectedIds: ids, selectedId: ids[ids.length - 1] ?? null });
+    },
+    setActivePage: (pageId) => set({ activePageId: pageId, selectedId: null, selectedIds: [] }),
     setDevice: (device) => { writeStudioPrefs({ device }); set({ device }); },
+    setCustomWidth: (customWidth) => { writeStudioPrefs({ customWidth }); set({ customWidth }); },
     setZoom: (zoom) => { writeStudioPrefs({ zoom }); set({ zoom }); },
+    setTool: (tool) => set({ tool }),
+    setPrefs: (patch) => { writeStudioPrefs(patch); set(patch); },
+    revealBlock: (id) => set((st) => ({ revealRequest: { id, n: (st.revealRequest?.n ?? 0) + 1 } })),
+    setSaveError: (saveError) => set({ saveError }),
 
     addBlock: (type, at) => {
       const { activePageId, manifest } = get();
       if (!manifest || !activePageId) return;
+      const page = findPage(manifest, activePageId);
+      if (!page) return;
+      // never insert a second nav/footer — and never record a no-op command
+      if ((type === "nav" || type === "footer") && page.blocks.some((b) => b.type === type)) return;
       const block = createBlock(type);
       commit(
         `add ${type}`,
         (m) => {
-          const page = findPage(m, activePageId)!;
-          // never insert a second nav/footer in the middle
-          if ((type === "nav" || type === "footer") && page.blocks.some((b) => b.type === type)) return;
-          const footerIdx = page.blocks.findIndex((b) => b.type === "footer");
-          const insertAt = at ?? (footerIdx >= 0 ? footerIdx : page.blocks.length);
-          page.blocks.splice(insertAt, 0, block);
+          const p = findPage(m, activePageId)!;
+          const footerIdx = p.blocks.findIndex((b) => b.type === "footer");
+          p.blocks.splice(at ?? (footerIdx >= 0 ? footerIdx : p.blocks.length), 0, block);
         },
       );
-      set({ selectedId: block.id });
+      set({ selectedId: block.id, selectedIds: [block.id] });
     },
 
-    removeBlock: (id) => {
+    removeBlock: (id) => get().removeBlockIds([id]),
+    removeSelected: () => get().removeBlockIds(get().selectedIds),
+
+    /** Shared by the single and multi-select paths; locked blocks are skipped. */
+    removeBlockIds: (ids) => {
       const { manifest } = get();
       if (!manifest) return;
-      const found = findBlock(manifest, id);
-      if (!found) return;
-      const { index, page } = found;
-      const removed = found.block;
+      const targets = new Set(unlocked(ids));
+      if (!targets.size) return;
       commit(
-        `delete ${removed.type}`,
-        (m) => { findPage(m, page.id)!.blocks = findPage(m, page.id)!.blocks.filter((b) => b.id !== id); },
+        targets.size === 1 ? `delete ${findBlock(manifest, [...targets][0]!)?.block.type}` : `delete ${targets.size} blocks`,
+        (m) => { for (const p of m.pages) p.blocks = p.blocks.filter((b) => !targets.has(b.id)); },
       );
-      set({ selectedId: null });
+      set({ selectedId: null, selectedIds: [] });
     },
 
-    duplicateBlock: (id) => {
-      const { manifest, activePageId } = get();
-      if (!manifest || !activePageId) return;
-      const found = findBlock(manifest, id);
-      if (!found) return;
-      const copy: Block = JSON.parse(JSON.stringify(found.block));
-      copy.id = uid("bl");
+    duplicateBlock: (id) => get().duplicateBlockIds([id]),
+    duplicateSelected: () => get().duplicateBlockIds(get().selectedIds),
+
+    duplicateBlockIds: (ids) => {
+      const { manifest } = get();
+      if (!manifest) return;
+      const targets = unlocked(ids)
+        .map((id) => findBlock(manifest, id))
+        .filter((f): f is NonNullable<typeof f> => Boolean(f));
+      if (!targets.length) return;
+      const copies = targets.map(({ block }) => ({ ...JSON.parse(JSON.stringify(block)), id: uid("bl") } as Block));
       commit(
-        `duplicate ${found.block.type}`,
+        targets.length === 1 ? `duplicate ${targets[0]!.block.type}` : `duplicate ${targets.length} blocks`,
         (m) => {
-          const page = findPage(m, activePageId)!;
-          page.blocks.splice(found.index + 1, 0, copy);
+          // insert each copy right after its source, page by page, bottom-up so indexes stay valid
+          const byPage = new Map<string, { index: number; copy: Block }[]>();
+          targets.forEach((t, i) => { const arr = byPage.get(t.page.id) ?? []; arr.push({ index: t.index, copy: copies[i]! }); byPage.set(t.page.id, arr); });
+          for (const [pageId, arr] of byPage) {
+            const p = findPage(m, pageId)!;
+            arr.sort((a, b) => b.index - a.index).forEach(({ index, copy }) => p.blocks.splice(index + 1, 0, copy));
+          }
         },
       );
-      set({ selectedId: copy.id });
+      set({ selectedIds: copies.map((c) => c.id), selectedId: copies[copies.length - 1]!.id });
+    },
+
+    copySelected: () => {
+      const { manifest, selectedIds } = get();
+      if (!manifest) return null;
+      const blocks = selectedIds.map((id) => findBlock(manifest, id)?.block).filter((b): b is Block => Boolean(b));
+      if (!blocks.length) return null;
+      clipboard = JSON.parse(JSON.stringify(blocks));
+      return clipboard;
+    },
+
+    paste: () => {
+      const { manifest, activePageId } = get();
+      if (!manifest || !activePageId || !clipboard?.length) return;
+      const copies = clipboard.map((b) => ({ ...JSON.parse(JSON.stringify(b)), id: uid("bl") }));
+      commit(
+        copies.length === 1 ? `paste ${copies[0]!.type}` : `paste ${copies.length} blocks`,
+        (m) => {
+          const p = findPage(m, activePageId)!;
+          const after = get().selectedId ? p.blocks.findIndex((b) => b.id === get().selectedId) : p.blocks.length - 1;
+          const at = after >= 0 ? after + 1 : Math.max(0, p.blocks.length - 1);
+          p.blocks.splice(at, 0, ...copies);
+        },
+      );
+      set({ selectedIds: copies.map((c) => c.id), selectedId: copies[copies.length - 1]!.id });
     },
 
     moveBlock: (fromId, toId, position) => {
+      const { activePageId, manifest } = get();
+      if (!activePageId || !manifest) return;
+      const page = findPage(manifest, activePageId);
+      if (!page) return;
+      const toIdx = page.blocks.findIndex((b) => b.id === toId);
+      if (toIdx < 0) return;
+      const target = position === "before" ? toIdx : toIdx + 1;
+      get().reorderBlock(fromId, target > page.blocks.findIndex((b) => b.id === fromId) ? target - 1 : target);
+    },
+
+    reorderBlock: (id, toIndex) => {
       const { manifest, activePageId } = get();
       if (!manifest || !activePageId) return;
-      const snapshot = clone(manifest);
+      const page = findPage(manifest, activePageId)!;
+      const from = page.blocks.findIndex((b) => b.id === id);
+      if (from < 0 || page.blocks[from]!.locked) return;
+      const to = Math.max(0, Math.min(page.blocks.length - 1, toIndex));
+      if (from === to) return;
       commit(
         "reorder",
         (m) => {
-          const page = findPage(m, activePageId)!;
-          const fromIdx = page.blocks.findIndex((b) => b.id === fromId);
-          if (fromIdx < 0) return;
-          const [moved] = page.blocks.splice(fromIdx, 1);
-          let toIdx = page.blocks.findIndex((b) => b.id === toId);
-          if (toIdx < 0) toIdx = page.blocks.length - 1;
-          page.blocks.splice(position === "before" ? toIdx : toIdx + 1, 0, moved!);
+          const p = findPage(m, activePageId)!;
+          const [moved] = p.blocks.splice(from, 1);
+          p.blocks.splice(to, 0, moved!);
         },
       );
     },
@@ -176,52 +309,87 @@ export const useEditor = create<EditorState>((set, get) => {
       const idx = page.blocks.findIndex((b) => b.id === id);
       const target = idx + dir;
       if (idx < 0 || target < 0 || target >= page.blocks.length) return;
-      const snapshot = clone(manifest);
+      get().reorderBlock(id, target);
+    },
+
+    updateProps: (id, patch) => {
+      commit("edit props", (m) => { const b = findBlock(m, id)?.block; if (b) b.props = { ...b.props, ...patch }; });
+    },
+
+    updateStyles: (id, patch, bp) => {
       commit(
-        "move block",
+        bp ? `edit ${bp} styles` : "edit styles",
         (m) => {
-          const p = findPage(m, activePageId)!;
-          const [moved] = p.blocks.splice(idx, 1);
-          p.blocks.splice(target, 0, moved!);
+          const b = findBlock(m, id)?.block;
+          if (!b) return;
+          if (!bp) { b.styles = { ...b.styles, ...patch } as BlockStyles; return; }
+          // breakpoint edits only touch that breakpoint's override object — the
+          // desktop (base) styles are never written from a narrower breakpoint
+          const next: Partial<BlockStyles> = { ...(b.responsive?.[bp] ?? {}) };
+          for (const [k, v] of Object.entries(patch)) { if (v === undefined || v === "") delete next[k]; else (next as Record<string, unknown>)[k] = v; }
+          b.responsive = { ...b.responsive, [bp]: next };
+          if (!Object.keys(next).length) delete b.responsive[bp];
+          if (b.responsive && !Object.keys(b.responsive).length) delete b.responsive;
         },
       );
     },
 
-    updateProps: (id, patch) => {
-      const { manifest } = get();
-      if (!manifest) return;
-      const found = findBlock(manifest, id);
-      if (!found) return;
-      const before = JSON.parse(JSON.stringify(found.block.props));
+    clearBreakpoint: (id, bp) => {
+      commit(`clear ${bp} overrides`, (m) => {
+        const b = findBlock(m, id)?.block;
+        if (!b?.responsive) return;
+        delete b.responsive[bp];
+        if (!Object.keys(b.responsive).length) delete b.responsive;
+        b.hiddenOn = b.hiddenOn?.filter((x) => x !== bp);
+        if (b.hiddenOn && !b.hiddenOn.length) delete b.hiddenOn;
+      });
+    },
+
+    setHiddenOn: (id, bp, hidden) => {
+      commit(`${hidden ? "hide" : "show"} on ${bp}`, (m) => {
+        const b = findBlock(m, id)?.block;
+        if (!b) return;
+        const setBp = new Set(b.hiddenOn ?? []);
+        if (hidden) setBp.add(bp); else setBp.delete(bp);
+        b.hiddenOn = setBp.size ? [...setBp] : undefined;
+      });
+    },
+
+    setBlockMeta: (id, patch) => {
       commit(
-        "edit props",
-        (m) => { const b = findBlock(m, id)!.block; b.props = { ...b.props, ...patch }; },
+        patch.name !== undefined ? "rename layer" : patch.hidden !== undefined ? (patch.hidden ? "hide block" : "show block") : (patch.locked ? "lock block" : "unlock block"),
+        (m) => {
+          const b = findBlock(m, id)?.block;
+          if (!b) return;
+          if (patch.name !== undefined) { if (patch.name.trim()) b.name = patch.name.trim().slice(0, 60); else delete b.name; }
+          if (patch.hidden !== undefined) b.hidden = patch.hidden ? true : undefined;
+          if (patch.locked !== undefined) b.locked = patch.locked ? true : undefined;
+        },
       );
     },
 
-    updateStyles: (id, patch) => {
+    toggleHidden: (ids) => {
+      const targets = ids ?? get().selectedIds;
       const { manifest } = get();
       if (!manifest) return;
-      const found = findBlock(manifest, id);
-      if (!found) return;
-      const before = JSON.parse(JSON.stringify(found.block.styles));
-      commit(
-        "edit styles",
-        (m) => { const b = findBlock(m, id)!.block; b.styles = { ...b.styles, ...patch } as BlockStyles; },
-      );
+      const anyVisible = targets.some((id) => !findBlock(manifest, id)?.block.hidden);
+      targets.forEach((id) => get().setBlockMeta(id, { hidden: anyVisible }));
+    },
+
+    toggleLocked: (ids) => {
+      const targets = ids ?? get().selectedIds;
+      const { manifest } = get();
+      if (!manifest) return;
+      const anyUnlocked = targets.some((id) => !findBlock(manifest, id)?.block.locked);
+      targets.forEach((id) => get().setBlockMeta(id, { locked: anyUnlocked }));
     },
 
     setBlockAnimation: (id, preset, params) => {
-      const { manifest } = get();
-      if (!manifest) return;
-      const found = findBlock(manifest, id);
-      if (!found) return;
-      const before = found.block.animation;
-      const beforeProps = JSON.parse(JSON.stringify(found.block.props));
       commit(
         "assign motion",
         (m) => {
-          const b = findBlock(m, id)!.block;
+          const b = findBlock(m, id)?.block;
+          if (!b) return;
           b.animation = preset;
           if (preset && params) {
             b.props = { ...b.props, _anim: { ...params } };
@@ -242,10 +410,29 @@ export const useEditor = create<EditorState>((set, get) => {
         manifest: cloned,
         dirty: true,
         selectedId: null,
+        selectedIds: [],
         activePageId: cloned.pages[0]?.id ?? null,
         past: [...past.slice(-49), { label, do: () => set({ manifest: cloned, dirty: true }), undo: () => set({ manifest: snapshot, dirty: true }) }],
         future: [],
       });
+    },
+
+    beginGesture: () => { gestureSnapshot = clone(get().manifest!); },
+    applyGesture: (mutate) => {
+      const { manifest } = get();
+      if (!manifest || !gestureSnapshot) return;
+      const next = clone(manifest);
+      mutate(next);
+      set({ manifest: next, dirty: true, future: [] });
+    },
+    endGesture: (label) => {
+      const { past } = get();
+      const snapshot = gestureSnapshot;
+      gestureSnapshot = null;
+      if (!snapshot) return;
+      const current = get().manifest;
+      if (!current || JSON.stringify(current) === JSON.stringify(snapshot)) return; // nothing moved
+      set({ past: [...past.slice(-49), { label, do: () => set({ manifest: current, dirty: true }), undo: () => set({ manifest: snapshot, dirty: true }) }] });
     },
 
     addPage: (name) => {
@@ -256,7 +443,7 @@ export const useEditor = create<EditorState>((set, get) => {
         `add page ${name}`,
         (m) => { m.pages.push(page); },
       );
-      set({ activePageId: page.id, selectedId: null });
+      set({ activePageId: page.id, selectedId: null, selectedIds: [] });
     },
 
     renamePage: (pageId, name) => {
@@ -274,7 +461,7 @@ export const useEditor = create<EditorState>((set, get) => {
         `remove page ${page.name}`,
         (m) => { m.pages = m.pages.filter((p) => p.id !== pageId); },
       );
-      set({ activePageId: get().manifest!.pages[0]!.id, selectedId: null });
+      set({ activePageId: get().manifest!.pages[0]!.id, selectedId: null, selectedIds: [] });
     },
 
     undo: () => {
@@ -282,20 +469,32 @@ export const useEditor = create<EditorState>((set, get) => {
       const cmd = past[past.length - 1];
       if (!cmd) return;
       cmd.undo();
-      set({ past: past.slice(0, -1), future: [...future, cmd], dirty: true });
+      set({ past: past.slice(0, -1), future: [...future, cmd], dirty: true, selectedId: null, selectedIds: [] });
     },
     redo: () => {
       const { past, future } = get();
       const cmd = future[future.length - 1];
       if (!cmd) return;
       cmd.do();
-      set({ future: future.slice(0, -1), past: [...past, cmd], dirty: true });
+      set({ future: future.slice(0, -1), past: [...past, cmd], dirty: true, selectedId: null, selectedIds: [] });
     },
-    markSaved: (at) => set({ dirty: false, saving: false, lastSavedAt: at }),
+    markSaved: (at) => set({ dirty: false, saving: false, lastSavedAt: at, saveError: null }),
   };
 });
 
 export function selectedBlock(manifest: Manifest | null, selectedId: string | null): Block | undefined {
   if (!manifest || !selectedId) return undefined;
   return findBlock(manifest, selectedId)?.block;
+}
+
+/** Effective styles for a block at a breakpoint: desktop base overlaid by that
+ *  breakpoint's explicit overrides (the same resolution the renderer applies). */
+export function stylesAt(block: Block, bp?: Breakpoint): BlockStyles {
+  if (!bp) return { ...block.styles };
+  return { ...block.styles, ...(block.responsive?.[bp] ?? {}) };
+}
+
+/** True when a breakpoint has any override of its own (to show "inherited" state). */
+export function hasOverride(block: Block, bp: Breakpoint, key: keyof BlockStyles): boolean {
+  return (block.responsive?.[bp]?.[key] ?? undefined) !== undefined;
 }

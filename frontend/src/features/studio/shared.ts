@@ -30,7 +30,7 @@ export function errText(err: unknown): string {
 }
 
 /** Frame widths per device preset (desktop is additionally capped by the canvas container). */
-export const DEVICE_WIDTH: Record<DeviceKind, number> = { desktop: 1280, tablet: 768, mobile: 390 };
+export { DEVICE_WIDTH, CUSTOM_WIDTH_MIN, CUSTOM_WIDTH_MAX } from "@/stores/editor";
 
 export const ZOOM_STEPS = [0.5, 0.6, 0.75, 0.9, 1, 1.25] as const;
 

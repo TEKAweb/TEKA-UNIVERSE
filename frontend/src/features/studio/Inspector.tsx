@@ -12,6 +12,7 @@ import type { PushLog } from "./shared";
 import { shortId } from "./shared";
 import ThemeSummary from "./ThemeSummary";
 import { useT } from "@/i18n";
+import { StyleControls } from "./StyleControls";
 
 /* ─────────────────────────── small building blocks ─────────────────────────── */
 
@@ -509,42 +510,7 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
       </Section>
 
       {/* styles */}
-      <Section title={t("studio.section.styles")}>
-        <SliderRow
-          label={t("studio.paddingY")} value={paddingY} min={0} max={160} step={8} suffix="px"
-          onChange={(v) => {
-            setPadDraft(v);
-            commitSlow(() => useEditor.getState().updateStyles(block.id, { paddingY: v }));
-          }}
-        />
-        {hasMaxWidth ? (
-          <div className="flex items-end gap-1.5">
-            <div className="flex-1">
-              <SliderRow
-                label={t("studio.maxWidth")} value={maxWidth} min={640} max={1280} step={40} suffix="px"
-                onChange={(v) => {
-                  setMaxDraft(v);
-                  commitSlow(() => useEditor.getState().updateStyles(block.id, { maxWidth: v }));
-                }}
-              />
-            </div>
-            <Button variant="ghost" size="icon" className="size-7" aria-label={t("studio.removeMaxWidth")}
-              onClick={() => { setMaxDraft(null); store.updateStyles(block.id, { maxWidth: undefined }); onLog(`remove max width on ${block.type}`); }}>
-              <X className="size-3" />
-            </Button>
-          </div>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 px-1.5"
-            icon={<Plus className="size-3" />}
-            onClick={() => { store.updateStyles(block.id, { maxWidth: 1120 }); onLog(`add max width on ${block.type}`); }}
-          >
-            Add max width
-          </Button>
-        )}
-      </Section>
+      <StyleControls block={block} onLog={onLog} />
 
       {/* motion */}
       <Section title={t("studio.section.motion")}>
