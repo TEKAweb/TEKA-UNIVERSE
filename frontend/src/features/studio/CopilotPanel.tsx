@@ -10,6 +10,7 @@ import { useEditor } from "@/stores/editor";
 import { toast } from "@/stores/toast";
 import { cn, uid } from "@/lib/utils";
 import { detectCoderIntent, manifestLanguage, runCoder, type CoderIntent, type CoderReportLine, type CoderResult } from "@/lib/engine/coder";
+import { useT } from "@/i18n";
 import type { PushLog } from "./shared";
 
 /**
@@ -55,6 +56,7 @@ const LINE_TONE: Record<CoderReportLine["kind"], string> = {
 const INTENT_OF_EXAMPLE = (text: string): CoderIntent => detectCoderIntent(text);
 
 export function CopilotPanel({ open, onClose, onLog }: { open: boolean; onClose: () => void; onLog: PushLog }) {
+  const t = useT();
   const manifest = useEditor((s) => s.manifest);
   const activePageId = useEditor((s) => s.activePageId);
   const replaceManifest = useEditor((s) => s.replaceManifest);
@@ -108,7 +110,7 @@ export function CopilotPanel({ open, onClose, onLog }: { open: boolean; onClose:
     if (!result.manifest) return;
     replaceManifest(result.manifest, `copilot: ${result.intent}`);
     setTurns((prev) => prev.map((t) => (t.id === turnId ? { ...t, applied: true } : t)));
-    toast("success", fa ? "اعمال شد" : "Applied", fa ? "تغییر روی بوم اعمال شد — با Ctrl+Z برگردد." : "The change is on the canvas — Ctrl+Z to undo.");
+    toast("success", t("studio.copilot.applied"), t("studio.copilot.appliedBody"));
     onLog(`copilot apply — ${result.title} recorded as undoable step`, "success");
   };
 
@@ -119,7 +121,7 @@ export function CopilotPanel({ open, onClose, onLog }: { open: boolean; onClose:
       </span>
       <div className="min-w-0">
         <p className="text-sm font-semibold leading-tight">TEKA Copilot</p>
-        <p className="text-2xs text-ink-muted leading-tight">teka-coder-v1 · local engine · {fa ? "فارسی" : "English"}</p>
+        <p className="text-2xs text-ink-muted leading-tight">teka-coder-v1 · local engine · {t(fa ? "studio.copilot.engineFa" : "studio.copilot.engineEn")}</p>
       </div>
       <button className="ms-auto grid size-8 place-items-center rounded-lg text-ink-muted hover:text-ink hover:bg-surface-2 transition-colors" onClick={onClose} aria-label="Close copilot">
         <X className="size-4" />
@@ -144,7 +146,7 @@ export function CopilotPanel({ open, onClose, onLog }: { open: boolean; onClose:
             <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-violet/10 border border-violet/25 text-violet-soft">
               <Sparkles className="size-5" />
             </span>
-            <p className="text-sm font-medium">{fa ? "دستیار کدنویس محلی" : "Your local code writer"}</p>
+            <p className="text-sm font-medium">{t("studio.copilot.title")}</p>
             <p className="text-xs text-ink-muted leading-relaxed">
               {fa
                 ? "هر پاسخ از داده واقعی پروژه محاسبه می‌شود و هر اعمال، یک تغییر واقعی و برگشت‌پذیر است."
@@ -152,36 +154,36 @@ export function CopilotPanel({ open, onClose, onLog }: { open: boolean; onClose:
             </p>
           </div>
         ) : (
-          turns.map((t) => (
-            <div key={t.id} className={cn("flex flex-col gap-1.5", t.side === "user" ? "items-end" : "items-start")}>
-              {t.side === "user" ? (
+          turns.map((turn) => (
+            <div key={turn.id} className={cn("flex flex-col gap-1.5", turn.side === "user" ? "items-end" : "items-start")}>
+              {turn.side === "user" ? (
                 <div className="max-w-[85%] rounded-xl rounded-ee-sm bg-violet/15 border border-violet/25 px-3 py-2 text-xs text-ink">
-                  {t.text}
+                  {turn.text}
                 </div>
               ) : (
                 <div className="w-full max-w-full rounded-xl rounded-es-sm bg-surface/80 border border-line px-3 py-2.5">
                   <div className="flex items-center gap-2 mb-1.5">
                     <Bot className="size-3.5 text-violet-soft" />
-                    <span className="text-2xs font-semibold text-ink">{t.result?.title}</span>
-                    <span className="ms-auto text-2xs text-ink-muted">{t.at}</span>
+                    <span className="text-2xs font-semibold text-ink">{turn.result?.title}</span>
+                    <span className="ms-auto text-2xs text-ink-muted">{turn.at}</span>
                   </div>
                   <ul className="space-y-1">
-                    {t.result?.report.map((line, i) => (
+                    {turn.result?.report.map((line, i) => (
                       <li key={i} className={cn("text-xs leading-relaxed flex gap-1.5", LINE_TONE[line.kind])}>
                         {line.kind === "action" ? <ChevronRight className="size-3 shrink-0 mt-0.5" /> : null}
                         <span className="min-w-0 break-words">{line.text}</span>
                       </li>
                     ))}
                   </ul>
-                  {t.result?.manifest ? (
+                  {turn.result?.manifest ? (
                     <div className="mt-2.5 pt-2 border-t border-line">
-                      {t.applied ? (
+                      {turn.applied ? (
                         <span className="inline-flex items-center gap-1.5 text-2xs text-success font-medium">
-                          <Check className="size-3" /> {fa ? "روی بوم اعمال شد" : "Applied to canvas"}
+                          <Check className="size-3" /> {t("studio.copilot.onCanvas")}
                         </span>
                       ) : (
-                        <Button size="sm" variant="subtle" className="w-full" icon={<Check className="size-3.5" />} onClick={() => apply(t.id, t.result!)}>
-                          {fa ? "اعمال روی بوم" : "Apply to canvas"}
+                        <Button size="sm" variant="subtle" className="w-full" icon={<Check className="size-3.5" />} onClick={() => apply(turn.id, turn.result!)}>
+                          {t("studio.copilot.applyToCanvas")}
                         </Button>
                       )}
                     </div>
@@ -194,7 +196,7 @@ export function CopilotPanel({ open, onClose, onLog }: { open: boolean; onClose:
         {busy ? (
           <div className="flex items-center gap-2 text-xs text-ink-muted">
             <span className="size-3.5 rounded-full border-2 border-line-strong border-t-violet animate-spin" />
-            {fa ? "در حال محاسبه روی داده واقعی…" : "Computing over real data…"}
+            {t("studio.copilot.computing")}
           </div>
         ) : null}
       </div>
@@ -234,19 +236,19 @@ export function CopilotPanel({ open, onClose, onLog }: { open: boolean; onClose:
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
-              placeholder={fa ? "مثلاً: یک بخش تعرفه اضافه کن…" : "e.g. add a pricing section…"}
+              placeholder={t("studio.copilot.placeholder")}
               disabled={disabled}
               className="pe-9"
             />
             <Copy className="absolute end-3 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted/50 pointer-events-none" />
           </div>
-          <Button size="icon" onClick={submit} disabled={disabled || !draft.trim()} aria-label="Send">
+          <Button size="icon" onClick={submit} disabled={disabled || !draft.trim()} aria-label={t("studio.copilot.send")}>
             <Send className="size-4" />
           </Button>
         </div>
         <p className="mt-2 flex items-center gap-1.5 text-2xs text-ink-muted">
           <Badge tone="violet">no mocks</Badge>
-          {fa ? "بدون اینترنت هم کار می‌کند — موتور کاملاً محلی است." : "Works offline — the engine is fully local."}
+          {t("studio.copilot.offlineNote")}
         </p>
       </div>
     </aside>

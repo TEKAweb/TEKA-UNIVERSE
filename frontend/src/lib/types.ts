@@ -288,11 +288,15 @@ export interface CriticReport {
 
 export interface AiEditResult {
   manifest: import("./manifest").Manifest;
-  version: number;
+  /** Absent for previewed edits (nothing is saved until the user applies). */
+  version?: number;
   driver: string;
   applied: string[];
   skipped: string[];
   credits_spent: number;
+  preview?: boolean;
+  /** Identifies the preview charge so a rejection can refund it exactly once. */
+  charge_key?: string;
 }
 
 export interface CriticApplyResult {

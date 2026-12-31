@@ -3,7 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft, Bot, Check, CloudUpload, Code2, Download, GitCompare, History, Monitor, Pencil, Play, Redo2,
-  Rows2, Rows3, Rows4, Save, Smartphone, Sparkles, Tablet, Undo2, Laptop, Scan, MousePointer2, Hand, Grid3x3, Keyboard,} from "lucide-react";
+  Rows2, Rows3, Rows4, Save, Smartphone, Sparkles, Tablet, Undo2, Laptop, Scan, MousePointer2, Hand, Grid3x3, Keyboard,
+  PanelsTopLeft, RotateCcw, Settings2,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import type { ProjectVersion } from "@/lib/types";
 import { exportHtml } from "@/lib/manifestToHtml";
@@ -23,6 +25,7 @@ import { VersionDiffModal } from "./VersionDiffModal";
 import { PublishDialog } from "./PublishDialog";
 import { errText, ZOOM_STEPS, type PushLog } from "./shared";
 import { CUSTOM_WIDTH_MIN, CUSTOM_WIDTH_MAX } from "@/stores/editor";
+import { STUDIO_PANEL_IDS, type StudioPanelId } from "./studioPrefs";
 
 interface TopBarProps {
   frameRef: RefObject<HTMLIFrameElement>;
@@ -87,6 +90,8 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
   const zoom = useEditor((s) => s.zoom);
   const lastSavedAt = useEditor((s) => s.lastSavedAt);
   const density = useUi((s) => s.uiPrefs.density ?? "comfortable");
+  const densityMeta = DENSITIES.find((d) => d.value === density) ?? DENSITIES[1]!;
+  const hiddenPanels = useEditor((s) => s.hiddenPanels);
   const DensityIcon = DENSITIES.find((d) => d.value === density)?.Icon ?? Rows3;
 
   const [editingName, setEditingName] = useState(false);
@@ -305,7 +310,7 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
         <DropdownMenu
           align="end"
           trigger={({ toggle }) => (
-            <Button variant="ghost" size="icon" className="size-8" onClick={toggle} aria-label={`Layout density: ${density}`}>
+            <Button variant="ghost" size="icon" className="size-8" onClick={toggle} aria-label={t("studio.densityLabel", { density: t(densityMeta.label) })}>
               <DensityIcon className="size-4" />
             </Button>
           )}
@@ -314,6 +319,41 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
             icon: d.value === density ? <Check className="size-3.5 text-violet-soft" /> : <d.Icon className="size-3.5" />,
             onSelect: () => applyDensity(d.value),
           }))}
+        />
+        {/* workspace: show/hide panels, reset sizes, reset everything */}
+        <DropdownMenu
+          align="end"
+          trigger={({ toggle }) => (
+            <Button variant="ghost" size="icon" className="size-8" onClick={toggle} aria-label={t("studio.workspace")}>
+              <Settings2 className="size-4" />
+            </Button>
+          )}
+          items={[
+            ...STUDIO_PANEL_IDS.map((id) => {
+              const visible = !hiddenPanels.includes(id);
+              return {
+                label: `${t(visible ? "studio.hide" : "studio.show")} — ${t(`studio.workspace.panel.${id}` as MessageKey)}`,
+                icon: visible ? <Check className="size-3.5 text-violet-soft" /> : <PanelsTopLeft className="size-3.5" />,
+                onSelect: () => useEditor.getState().togglePanel(id, !visible),
+              };
+            }),
+            {
+              label: t("studio.workspace.resetLayout"),
+              icon: <RotateCcw className="size-3.5" />,
+              separatorBefore: true,
+              onSelect: () => { useEditor.getState().resetLayout(); toast("success", t("studio.workspace.resetLayoutDone")); },
+            },
+            {
+              label: t("studio.workspace.resetWorkspace"),
+              icon: <RotateCcw className="size-3.5" />,
+              tone: "danger" as const,
+              onSelect: () => {
+                useEditor.getState().resetWorkspace();
+                applyDensity("comfortable");
+                toast("success", t("studio.workspace.resetWorkspaceDone"), t("studio.workspace.resetWorkspaceBody"));
+              },
+            },
+          ]}
         />
       </div>
 
@@ -324,12 +364,12 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
             <Play className="size-4" />
           </Button>
         </Tooltip>
-        <Tooltip label="Undo (Ctrl+Z)">
+        <Tooltip label={t("studio.undoHint")}>
           <Button variant="ghost" size="icon" disabled={pastCount === 0} onClick={() => useEditor.getState().undo()} aria-label={t("studio.undo")}>
             <Undo2 className="size-4" />
           </Button>
         </Tooltip>
-        <Tooltip label="Redo (Ctrl+Shift+Z)">
+        <Tooltip label={t("studio.redoHint")}>
           <Button variant="ghost" size="icon" disabled={futureCount === 0} onClick={() => useEditor.getState().redo()} aria-label={t("studio.redo")}>
             <Redo2 className="size-4" />
           </Button>
@@ -437,7 +477,7 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
           <span className="hidden lg:inline">{t("studio.code")}</span>
         </Button>
         <Button variant="primary" size="sm" loading={saving} onClick={onSave} icon={<Save className="size-3.5" />}>
-          Save
+          {t("studio.save")}
         </Button>
       </div>
 

@@ -256,8 +256,13 @@ export const api = {
   },
 
   /* AI surface — natural-language edit, design critic, agent, figma import */
-  async aiEdit(projectId: string, instruction: string, pageId?: string | null): Promise<AiEditResult> {
-    return request<AiEditResult>(`/ai/projects/${projectId}/edit`, { method: "POST", body: JSON.stringify({ instruction, page_id: pageId ?? null }) }, 45000);
+  /** Previewed AI edit: the current canvas manifest is sent as the base and the
+   *  proposal comes back unsaved; `rejectAiEdit` refunds a rejected proposal. */
+  async aiEdit(projectId: string, instruction: string, pageId?: string | null, manifest?: Manifest | null): Promise<AiEditResult> {
+    return request<AiEditResult>(`/ai/projects/${projectId}/edit`, { method: "POST", body: JSON.stringify({ instruction, page_id: pageId ?? null, preview: true, manifest }) }, 45000);
+  },
+  async rejectAiEdit(projectId: string, chargeKey: string): Promise<{ refunded: number; balance: number }> {
+    return request(`/ai/projects/${projectId}/edit/reject`, { method: "POST", body: JSON.stringify({ charge_key: chargeKey }) });
   },
   async critic(projectId: string): Promise<CriticReport> {
     return request<CriticReport>(`/ai/projects/${projectId}/critic`, { method: "POST" }, 20000);

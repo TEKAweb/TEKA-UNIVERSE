@@ -8,6 +8,7 @@ import { toast } from "@/stores/toast";
 import { api } from "@/lib/api";
 import type { PublishRecord, PublishResult } from "@/lib/types";
 import { cn, relativeTime } from "@/lib/utils";
+import { useT } from "@/i18n";
 import { errText, type PushLog } from "./shared";
 
 /**
@@ -18,6 +19,7 @@ import { errText, type PushLog } from "./shared";
  */
 
 export function PublishDialog({ open, onClose, onLog }: { open: boolean; onClose: () => void; onLog: PushLog }) {
+  const t = useT();
   const projectId = useEditor((s) => s.projectId);
   const projectName = useEditor((s) => s.projectName);
 
@@ -52,11 +54,11 @@ export function PublishDialog({ open, onClose, onLog }: { open: boolean; onClose
     try {
       const result = await api.publish(projectId);
       setLastPublish(result);
-      toast("success", "Site is live", `v${result.version} published on TEKA Cloud.`);
+      toast("success", t("studio.publish.live"), t("studio.publish.liveBody", { version: result.version }));
       onLog(`publish — v${result.version} live at ${result.publish_url}`, "success");
       await loadHistory();
     } catch (err) {
-      toast("error", "Publish failed", errText(err));
+      toast("error", t("studio.publish.failed"), errText(err));
       onLog(`publish failed — ${errText(err)}`, "error");
     } finally {
       setPublishing(false);
@@ -69,9 +71,9 @@ export function PublishDialog({ open, onClose, onLog }: { open: boolean; onClose
       await navigator.clipboard.writeText(absolute);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
-      toast("success", "URL copied", absolute);
+      toast("success", t("studio.publish.urlCopied"), absolute);
     } catch (err) {
-      toast("error", "Clipboard unavailable", errText(err));
+      toast("error", t("studio.publish.clipboardFailed"), errText(err));
     }
   };
 
@@ -81,11 +83,11 @@ export function PublishDialog({ open, onClose, onLog }: { open: boolean; onClose
     try {
       const result = await api.rollbackPublish(projectId, version);
       setLastPublish(result);
-      toast("success", `Rolled back to v${version}`, "The public URL now serves that version.");
+      toast("success", t("studio.publish.rolledBack", { version }), t("studio.publish.rolledBackBody"));
       onLog(`rollback — live version is now v${version}`, "success");
       await loadHistory();
     } catch (err) {
-      toast("error", "Rollback failed", errText(err));
+      toast("error", t("studio.publish.rollbackFailed"), errText(err));
     } finally {
       setRollingBack(null);
     }
@@ -97,11 +99,11 @@ export function PublishDialog({ open, onClose, onLog }: { open: boolean; onClose
     try {
       await api.unpublish(projectId);
       setLastPublish(null);
-      toast("success", "Unpublished", "The public URL no longer resolves.");
+      toast("success", t("studio.publish.unpublished"), t("studio.publish.unpublishedBody"));
       onLog("unpublish — site taken offline", "success");
       await loadHistory();
     } catch (err) {
-      toast("error", "Unpublish failed", errText(err));
+      toast("error", t("studio.publish.unpublishFailed"), errText(err));
     } finally {
       setUnpublishing(false);
     }
@@ -114,8 +116,8 @@ export function PublishDialog({ open, onClose, onLog }: { open: boolean; onClose
     <Modal
       open={open}
       onClose={onClose}
-      title={`Publish “${projectName}”`}
-      description="TEKA Cloud snapshots the current manifest as a version and serves it from a public URL with a script-free CSP."
+      title={t("studio.publish.title", { name: projectName })}
+      description={t("studio.publish.description")}
       size="md"
     >
       <div className="space-y-4">
@@ -133,20 +135,20 @@ export function PublishDialog({ open, onClose, onLog }: { open: boolean; onClose
               </>
             ) : (
               <>
-                <p className="text-xs font-medium">Not published yet</p>
+                <p className="text-xs font-medium">{t("studio.publish.notYet")}</p>
                 <p className="text-2xs text-ink-muted">one click — the current canvas becomes the live site</p>
               </>
             )}
           </div>
           {liveUrl ? (
             <Button variant="outline" size="sm" icon={<Copy className="size-3.5" />} onClick={() => void copyUrl(liveUrl)}>
-              {copied ? "Copied" : "Copy"}
+              {copied ? t("studio.publish.copied") : t("studio.copy")}
             </Button>
           ) : null}
         </div>
 
         <Button variant="primary" className="w-full" loading={publishing} onClick={() => void publish()} icon={<CloudUpload className="size-4" />}>
-          {liveUrl ? "Publish current canvas as a new version" : "Publish to TEKA Cloud"}
+          {t(liveUrl ? "studio.publish.publishNew" : "studio.publish.publish")}
         </Button>
 
         {/* history */}
@@ -157,20 +159,20 @@ export function PublishDialog({ open, onClose, onLog }: { open: boolean; onClose
           {historyLoading ? (
             <div className="space-y-2"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
           ) : !records || records.length === 0 ? (
-            <p className="text-2xs text-ink-muted px-1">Nothing published yet.</p>
+            <p className="text-2xs text-ink-muted px-1">{t("studio.publish.nothingYet")}</p>
           ) : (
             <div className="max-h-44 space-y-1.5 overflow-y-auto pe-1">
               {records.map((r) => (
                 <div key={r.id} className="flex items-center gap-2 rounded-lg border border-line bg-surface/70 px-3 py-2">
                   <span className="rounded bg-violet/15 px-1.5 py-0.5 font-mono text-2xs text-violet-soft">v{r.version}</span>
-                  {r.active ? <Badge tone="success">live</Badge> : null}
+                  {r.active ? <Badge tone="success">{t("studio.publish.liveBadge")}</Badge> : null}
                   <span className="min-w-0 flex-1 truncate text-2xs text-ink-muted">{relativeTime(r.published_at)}</span>
                   {!r.active ? (
                     <Button variant="ghost" size="sm" loading={rollingBack === r.version} disabled={rollingBack !== null} onClick={() => void rollback(r.version)} icon={<RotateCcw className="size-3" />}>
-                      Roll back
+                      {t("studio.publish.rollback")}
                     </Button>
                   ) : (
-                    <a href={r.publish_url} target="_blank" rel="noreferrer" className="grid size-7 place-items-center rounded-md text-ink-muted hover:text-ink hover:bg-surface-2" aria-label="Open live site">
+                    <a href={r.publish_url} target="_blank" rel="noreferrer" className="grid size-7 place-items-center rounded-md text-ink-muted hover:text-ink hover:bg-surface-2" aria-label={t("studio.publish.openLive")}>
                       <ExternalLink className="size-3.5" />
                     </a>
                   )}
@@ -183,7 +185,7 @@ export function PublishDialog({ open, onClose, onLog }: { open: boolean; onClose
         {/* honest gates */}
         <div className="space-y-2 border-t border-line pt-3">
           <Button variant="ghost" size="sm" className="w-full text-danger hover:bg-danger/10" disabled={!activeRecord && !lastPublish} loading={unpublishing} onClick={() => void unpublish()} icon={<Undo2 className="size-3.5" />}>
-            Unpublish — take the site offline
+            {t("studio.publish.unpublish")}
           </Button>
           <p className="text-2xs leading-relaxed text-ink-muted">
             Custom domains are not wired to a DNS provider yet — the built-in <span className="font-mono">/p/…</span> URL works today. The API answers

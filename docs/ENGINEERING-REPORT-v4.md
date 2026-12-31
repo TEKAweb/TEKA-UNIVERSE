@@ -90,3 +90,5 @@ code but was never wired into the deployment, and nothing refused the fallback.
 - Vazirmatn is loaded from Google Fonts; self-hosting (unreliable CDN access from Iran) needs
   binary font files, which the GitHub connector used here cannot transfer.
 - The Laravel `backend/` was not changed; it shares the contract but not this hardening.
+
+> Studio v5 (visual editor, responsive overrides, layers, AI preview, workspace prefs) is documented in `ENGINEERING-REPORT-v5-studio.md`.

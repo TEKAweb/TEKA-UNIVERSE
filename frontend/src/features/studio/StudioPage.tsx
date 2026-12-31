@@ -9,6 +9,7 @@ import { useHotkey } from "@/hooks";
 import { useMotion } from "@/design-system/motion";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, Skeleton, Spinner } from "@/components/ui/primitives";
+import { cn } from "@/lib/utils";
 import { errText, makeLog } from "./shared";
 import type { PushLog, StudioLogEntry } from "./shared";
 import TopBar from "./TopBar";
@@ -45,6 +46,7 @@ export default function StudioPage() {
   const [errorText, setErrorText] = useState("");
   const [logs, setLogs] = useState<StudioLogEntry[]>(() => [makeLog("TEKA Studio console ready")]);
   const [codeOpen, setCodeOpen] = useState(false);
+  const hiddenPanels = useEditor((s) => s.hiddenPanels);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -245,7 +247,7 @@ export default function StudioPage() {
             action={
               <div className="flex gap-2">
                 <Button variant="outline" icon={<RefreshCw className="size-3.5" />} onClick={() => void load()}>
-                  Try again
+                  {t("common.retry")}
                 </Button>
                 <Button variant="ghost" onClick={() => navigate("/app")}>{t("error.backToDashboard")}</Button>
               </div>
@@ -278,11 +280,22 @@ export default function StudioPage() {
       >
         <StudioPanels
           left={<LeftPanel onLog={pushLog} />}
-          center={codeOpen ? <CodeView onLog={pushLog} /> : <CanvasStage frameRef={frameRef} onLog={pushLog} />}
+          /* Both views stay mounted and only one is visible: switching to the
+             code view neither reloads the canvas iframe nor discards unsynced code. */
+          center={
+            <>
+              <div className={cn("flex min-h-0 flex-1 flex-col", codeOpen && "hidden")}>
+                <CanvasStage frameRef={frameRef} onLog={pushLog} />
+              </div>
+              <div className={cn("flex min-h-0 flex-1 flex-col", !codeOpen && "hidden")}>
+                <CodeView onLog={pushLog} />
+              </div>
+            </>
+          }
           right={<Inspector onLog={pushLog} />}
         />
       </motion.div>
-      <BottomPanel logs={logs} frameRef={frameRef} onLog={pushLog} />
+      {hiddenPanels.includes("bottom") ? null : <BottomPanel logs={logs} frameRef={frameRef} onLog={pushLog} />}
       <CopilotPanel open={copilotOpen} onClose={() => setCopilotOpen(false)} onLog={pushLog} />
       <AiPanel open={aiOpen} onClose={() => setAiOpen(false)} onLog={pushLog} />
     </div>

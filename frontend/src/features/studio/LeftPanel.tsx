@@ -72,9 +72,12 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
   const [newPageName, setNewPageName] = useState("");
   const [deletePageId, setDeletePageId] = useState<string | null>(null);
 
-  if (!manifest || !activePageId) return <aside className="h-full w-full border-e border-line tk-chrome" />;
+  if (!manifest) return <aside className="h-full w-full border-e border-line tk-chrome" />;
+  /* A project without pages (fresh skeleton) must still be editable: the pages
+     tab stays available so the first page can be created from here. */
+  const noPages = manifest.pages.length === 0;
 
-  const page = findPage(manifest, activePageId);
+  const page = activePageId ? findPage(manifest, activePageId) : undefined;
   const store = useEditor.getState();
 
   const addBlock = (type: BlockType) => {
@@ -94,20 +97,35 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
 
   const tabs = [
     { id: "pages" as const, label: t("studio.tab.pages"), badge: manifest.pages.length },
-    { id: "layers" as const, label: t("studio.tab.layers"), badge: page?.blocks.length ?? 0 },
-    { id: "components" as const, label: t("studio.tab.blocks") },
-    { id: "assets" as const, label: t("studio.tab.assets"), badge: manifest.assets.length },
+    ...(noPages ? [] : [
+      { id: "layers" as const, label: t("studio.tab.layers"), badge: page?.blocks.length ?? 0 },
+      { id: "components" as const, label: t("studio.tab.blocks") },
+      { id: "assets" as const, label: t("studio.tab.assets"), badge: manifest.assets.length },
+    ]),
   ];
+  const visibleTab: PanelTab = noPages ? "pages" : tab;
 
   return (
     <aside className="tk-chrome tk-chrome-inset flex h-full w-full flex-col border-e border-line">
       <div className="border-b border-line px-2 py-1.5">
-        <Tabs compact tabs={tabs} active={tab} onChange={(id) => setTab(id as PanelTab)} />
+        <Tabs compact tabs={tabs} active={visibleTab} onChange={(id) => setTab(id as PanelTab)} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {tab === "pages" ? (
+        {visibleTab === "pages" ? (
           <div className="space-y-1.5">
+            {noPages ? (
+              <EmptyState
+                icon={<FileText className="size-5" />}
+                title={t("studio.noPages")}
+                description={t("studio.noPagesBody")}
+                action={
+                  <Button variant="primary" size="sm" icon={<Plus className="size-3.5" />} onClick={() => { setNewPageName(""); setNewPageOpen(true); }}>
+                    {t("studio.newPage")}
+                  </Button>
+                }
+              />
+            ) : null}
             {manifest.pages.map((p) => (
               <div
                 key={p.id}
@@ -121,13 +139,13 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
                     <FileText className="size-3.5 shrink-0" />
                     <span className="truncate">{p.name}</span>
                   </span>
-                  <span className="block truncate ps-5 text-2xs text-ink-muted">{p.path} · {p.blocks.length} blocks</span>
+                  <span className="block truncate ps-5 text-2xs text-ink-muted">{p.path} · {t("studio.pageBlocks", { count: p.blocks.length })}</span>
                 </button>
                 <div className={cn(p.id === activePageId ? "" : "opacity-0 group-hover:opacity-100")}>
                   <DropdownMenu
                     align="end"
                     trigger={({ toggle }) => (
-                      <button type="button" onClick={toggle} aria-label={`Actions for page ${p.name}`} className="grid size-6 place-items-center rounded text-ink-muted hover:text-ink">
+                      <button type="button" onClick={toggle} aria-label={t("studio.pageActions", { name: p.name })} className="grid size-6 place-items-center rounded text-ink-muted hover:text-ink">
                         <MoreVertical className="size-3.5" />
                       </button>
                     )}
@@ -148,12 +166,12 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
               </div>
             ))}
             <Button variant="outline" size="sm" className="w-full" icon={<Plus className="size-3.5" />} onClick={() => { setNewPageName(""); setNewPageOpen(true); }}>
-              New page
+              {t("studio.newPage")}
             </Button>
           </div>
         ) : null}
 
-        {tab === "layers" ? (
+        {visibleTab === "layers" ? (
           <>
             {page && page.blocks.length > 2 ? (
               <div className="relative mb-2">
@@ -237,7 +255,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
           </>
         ) : null}
 
-        {tab === "components" ? (
+        {visibleTab === "components" ? (
           <div className="space-y-3">
             {[
               { title: t("studio.groupStructure"), types: BLOCK_LIBRARY.filter((b) => STRUCTURE_TYPES.includes(b.type)) },
@@ -246,15 +264,15 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
               <div key={group.title}>
                 <p className="px-1 pb-1.5 text-2xs font-semibold uppercase tracking-wider text-ink-muted">{group.title}</p>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {group.types.map((t) => (
+                  {group.types.map((entry) => (
                     <button
-                      key={t.type}
+                      key={entry.type}
                       type="button"
-                      onClick={() => addBlock(t.type)}
+                      onClick={() => addBlock(entry.type)}
                       className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2/40 px-2 text-xs text-ink-muted transition-colors hover:border-violet/50 hover:text-ink"
                     >
                       <Plus className="size-3 shrink-0" />
-                      <span className="truncate">{t.label}</span>
+                      <span className="truncate">{locale === "fa" ? entry.labelFa : entry.label}</span>
                     </button>
                   ))}
                 </div>
@@ -263,7 +281,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
           </div>
         ) : null}
 
-        {tab === "assets" ? (
+        {visibleTab === "assets" ? (
           manifest.assets.length === 0 ? (
             <EmptyState
               icon={<ImageIcon className="size-5" />}
@@ -290,7 +308,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
 
       {tab === "assets" ? (
         <p className="border-t border-line px-3 py-2.5 text-2xs leading-relaxed text-ink-muted">
-          Asset uploads arrive with the v2 pipeline (docs/ROADMAP.md) — existing assets are listed read-only here.
+          {t("studio.assetsNote")}
         </p>
       ) : null}
 
@@ -343,13 +361,13 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
                 setNewPageOpen(false);
               }}
             >
-              Create page
+              {t("studio.createPage")}
             </Button>
           </>
         }
       >
         <Label>{t("studio.pageName")}</Label>
-        <Input autoFocus value={newPageName} onChange={(e) => setNewPageName(e.target.value)} placeholder="Pricing" />
+        <Input autoFocus value={newPageName} onChange={(e) => setNewPageName(e.target.value)} placeholder={t("studio.pageNamePlaceholder")} />
       </Modal>
 
       <ConfirmDialog
@@ -362,7 +380,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
           toast("info", t("studio.pageRemoved"), target ? t("studio.pageRemovedBody", { name: target.name }) : undefined);
           onLog(`remove page ${target?.name ?? deletePageId}`, "warn");
         }}
-        title="Delete this page?"
+        title={t("studio.deletePageTitle")}
         description={t("studio.deletePageBody")}
         confirmLabel={t("studio.deletePage")}
       />

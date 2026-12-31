@@ -8,6 +8,7 @@ import { toast } from "@/stores/toast";
 import { errText } from "./shared";
 import type { ProjectVersion } from "@/lib/types";
 import type { Manifest } from "@/lib/manifest";
+import { useT } from "@/i18n";
 
 const DiffEditor = lazy(() => import("@monaco-editor/react").then((m) => ({ default: m.DiffEditor })));
 
@@ -17,6 +18,7 @@ const DiffEditor = lazy(() => import("@monaco-editor/react").then((m) => ({ defa
  * preview and export). Read-only: it is a review tool, restore stays explicit.
  */
 export function VersionDiffModal({ version, onClose }: { version: ProjectVersion | null; onClose: () => void }) {
+  const t = useT();
   const projectId = useEditor((s) => s.projectId);
   const activePageId = useEditor((s) => s.activePageId);
   const manifest = useEditor((s) => s.manifest);
@@ -42,8 +44,9 @@ export function VersionDiffModal({ version, onClose }: { version: ProjectVersion
   }, [manifest, activePageId, oldManifest]);
 
   return (
-    <Modal open={version !== null} onClose={onClose} title={`Compare version ${version?.version ?? ""}`} description="Rendered HTML of the stored version (left) against the current canvas (right)." size="lg">
-      <div className="h-[60vh]">
+    <Modal open={version !== null} onClose={onClose} title={t("studio.compareTitle", { version: version?.version ?? "" })} description={t("studio.compareBody")} size="lg">
+      {/* Monaco is laid out from the inline-start edge — keep its host LTR inside the RTL document. */}
+      <div className="h-[60vh]" dir="ltr">
         {error ? (
           <p className="text-xs text-danger">{error}</p>
         ) : !oldManifest ? (

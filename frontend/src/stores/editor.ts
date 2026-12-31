@@ -2,7 +2,10 @@ import { create } from "zustand";
 import type { Block, BlockType, BlockStyles, Breakpoint, Manifest, Page } from "@/lib/manifest";
 import { createBlock, findBlock, findPage } from "@/lib/manifest";
 import { uid } from "@/lib/utils";
-import { readStudioPrefs, writeStudioPrefs, type StudioPrefs } from "@/features/studio/studioPrefs";
+import {
+  DEFAULT_STUDIO_PREFS, clearStudioLayout, readStudioPrefs, writeStudioPrefs,
+  STUDIO_PANEL_IDS, type StudioPanelId, type StudioPrefs,
+} from "@/features/studio/studioPrefs";
 export { CUSTOM_WIDTH_MIN, CUSTOM_WIDTH_MAX } from "@/features/studio/studioPrefs";
 
 /* Command stack — every mutation pushes an inverse command (real undo/redo). */
@@ -42,6 +45,10 @@ interface EditorState {
   tool: StudioTool;
   showGrid: boolean;
   snap: boolean;
+  /** Panels hidden through the workspace menu (never the canvas). */
+  hiddenPanels: StudioPanelId[];
+  /** Bumped when the saved panel layout is reset — remounts the panel group. */
+  layoutEpoch: number;
   /** Incremented to ask the canvas to scroll a block into view. */
   revealRequest: { id: string; n: number } | null;
   past: Command[];
@@ -59,6 +66,13 @@ interface EditorState {
   setZoom: (z: number) => void;
   setTool: (t: StudioTool) => void;
   setPrefs: (patch: Partial<Pick<StudioPrefs, "showGrid" | "snap">>) => void;
+  togglePanel: (id: StudioPanelId, visible: boolean) => void;
+  /** Restores the default panel sizes for every visibility combination. */
+  resetLayout: () => void;
+  /** Default device, zoom, grid, snap, custom width and visible panels + default panel sizes. */
+  resetWorkspace: () => void;
+  /** Applies the workspace stored on the account (already sanitized by the caller). */
+  applyStudioPrefs: (prefs: StudioPrefs) => void;
   revealBlock: (id: string) => void;
   setSaveError: (message: string | null) => void;
 
@@ -99,6 +113,11 @@ interface EditorState {
   undo: () => void;
   redo: () => void;
   markSaved: (at: string) => void;
+}
+
+/** Canonical (registry) order for the hidden-panel list. */
+function sanitizeHidden(ids: string[]): StudioPanelId[] {
+  return STUDIO_PANEL_IDS.filter((id) => ids.includes(id));
 }
 
 function clone(m: Manifest): Manifest {
@@ -151,6 +170,8 @@ export const useEditor = create<EditorState>((set, get) => {
     tool: "select",
     showGrid: studioPrefs.showGrid,
     snap: studioPrefs.snap,
+    hiddenPanels: studioPrefs.hiddenPanels,
+    layoutEpoch: 0,
     revealRequest: null,
     past: [],
     future: [],
@@ -184,6 +205,34 @@ export const useEditor = create<EditorState>((set, get) => {
     setZoom: (zoom) => { writeStudioPrefs({ zoom }); set({ zoom }); },
     setTool: (tool) => set({ tool }),
     setPrefs: (patch) => { writeStudioPrefs(patch); set(patch); },
+    togglePanel: (id, visible) => {
+      const cur = get().hiddenPanels;
+      const hiddenPanels = visible ? cur.filter((x) => x !== id) : cur.includes(id) ? cur : [...cur, id];
+      writeStudioPrefs({ hiddenPanels });
+      set({ hiddenPanels: sanitizeHidden(hiddenPanels) });
+    },
+    resetLayout: () => { clearStudioLayout(); set((st) => ({ layoutEpoch: st.layoutEpoch + 1 })); },
+    resetWorkspace: () => {
+      clearStudioLayout();
+      writeStudioPrefs({ ...DEFAULT_STUDIO_PREFS, hiddenPanels: [] });
+      set({
+        device: DEFAULT_STUDIO_PREFS.device,
+        zoom: DEFAULT_STUDIO_PREFS.zoom,
+        customWidth: DEFAULT_STUDIO_PREFS.customWidth,
+        showGrid: DEFAULT_STUDIO_PREFS.showGrid,
+        snap: DEFAULT_STUDIO_PREFS.snap,
+        hiddenPanels: [],
+        layoutEpoch: get().layoutEpoch + 1,
+      });
+    },
+    applyStudioPrefs: (prefs) => set({
+      device: prefs.device,
+      zoom: prefs.zoom,
+      customWidth: prefs.customWidth,
+      showGrid: prefs.showGrid,
+      snap: prefs.snap,
+      hiddenPanels: prefs.hiddenPanels,
+    }),
     revealBlock: (id) => set((st) => ({ revealRequest: { id, n: (st.revealRequest?.n ?? 0) + 1 } })),
     setSaveError: (saveError) => set({ saveError }),
 

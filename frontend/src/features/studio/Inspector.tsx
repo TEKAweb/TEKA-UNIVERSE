@@ -215,6 +215,7 @@ function BlockField({ def, value, onCommit }: { def: FieldDef; value: string; on
 
 /** Creates a Telegram channel without the token ever touching the manifest. */
 function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog }) {
+  const t = useT();
   const [botToken, setBotToken] = useState("");
   const [chatId, setChatId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -240,10 +241,10 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
       useEditor.getState().updateProps(block.id, { channelId: channel.id });
       setChannelId(channel.id);
       setBotToken("");
-      toast("success", "کانال تلگرام وصل شد", "توکن روی سرور رمزنگاری شد و در سایت نمایش داده نمی‌شود.");
+      toast("success", t("studio.tg.connectedToast"), t("studio.tg.connectedToastBody"));
       onLog("telegram channel connected (token encrypted server-side)", "success");
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "اتصال به تلگرام ممکن نشد.";
+      const message = e instanceof ApiError ? e.message : t("studio.tg.connectFailed");
       setError(message);
       onLog(`telegram channel failed — ${message}`, "error");
     } finally {
@@ -254,15 +255,15 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
   return (
     <div className="rounded-xl border border-line bg-surface-2/40 p-3 space-y-2">
       <p className="flex items-center gap-1.5 text-2xs font-semibold text-ink">
-        <KeyRound className="size-3.5 text-violet-soft" /> کانال تلگرام
+        <KeyRound className="size-3.5 text-violet-soft" /> {t("studio.tg.title")}
       </p>
       {channelId ? (
         <p className="text-2xs leading-relaxed text-success">
-          این فرم به یک کانال تلگرام وصل است. توکن روی سرور رمزنگاری شده و هرگز در کد سایت قرار نمی‌گیرد.
+          {t("studio.tg.connected")}
         </p>
       ) : (
         <p className="text-2xs leading-relaxed text-ink-muted">
-          توکن ربات را از BotFather بگیرید و اینجا بچسبانید. پیام‌های فرم به همین چت ارسال می‌شود.
+          {t("studio.tg.hint")}
         </p>
       )}
       <Input
@@ -271,7 +272,7 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
         placeholder="123456789:AAH…"
         dir="ltr"
         className="h-8 text-xs"
-        aria-label="Bot token"
+        aria-label={t("studio.tg.botToken")}
         autoComplete="off"
       />
       <Input
@@ -280,12 +281,12 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
         placeholder="@channel یا -100123456789"
         dir="ltr"
         className="h-8 text-xs"
-        aria-label="Chat id"
+        aria-label={t("studio.tg.chatId")}
       />
       {error ? <p className="text-2xs text-danger">{error}</p> : null}
       <div className="flex gap-2">
         <Button size="sm" className="flex-1" loading={busy} onClick={() => void save()}>
-          ذخیره امن
+          {t("studio.tg.save")}
         </Button>
         {channelId ? (
           <Button
@@ -298,7 +299,7 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
               onLog("telegram channel disconnected", "warn");
             }}
           >
-            قطع اتصال
+            {t("studio.tg.disconnect")}
           </Button>
         ) : null}
       </div>
@@ -448,7 +449,7 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
         {TEXT_FIELDS.filter((f) => typeof block.props[f.field] === "string").map((f) => (
           <TextField
             key={f.field}
-            label={f.label}
+            label={t(`studio.field.${f.field}` as "studio.field.title")}
             value={String(block.props[f.field] ?? "")}
             onCommit={(v) => store.updateProps(block.id, { [f.field]: v })}
           />
@@ -462,7 +463,7 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
         {Array.isArray(block.props.items) ? (
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between">
-              <span className="text-2xs text-ink-muted">Items ({items.length}/8)</span>
+              <span className="text-2xs text-ink-muted">{t("studio.itemsCount", { count: items.length, max: 8 })}</span>
               <Button
                 variant="ghost"
                 size="sm"
@@ -498,8 +499,8 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
                   <InlineInput
                     key={f.key}
                     value={String(item[f.key] ?? "")}
-                    placeholder={f.label}
-                    ariaLabel={`Item ${i + 1} ${f.label}`}
+                    placeholder={t(`studio.field.${f.key}` as "studio.field.title")}
+                    ariaLabel={`${t("studio.itemsCount", { count: i + 1, max: items.length })} — ${t(`studio.field.${f.key}` as "studio.field.title")}`}
                     onCommit={(v) => setItems(items.map((it, n) => (n === i ? { ...it, [f.key]: v } : it)))}
                   />
                 ))}
@@ -543,7 +544,7 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
               onChange={(v) => commitAnim({ ...anim, stagger: v })}
             />
             <p className="text-2xs leading-relaxed text-ink-muted">
-              Parameters are stored on the block (_anim). Replay from the top bar Play button.
+              {t("studio.animNote")}
             </p>
           </>
         ) : (

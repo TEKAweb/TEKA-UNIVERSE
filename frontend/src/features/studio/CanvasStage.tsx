@@ -296,8 +296,21 @@ export default function CanvasStage({ frameRef, onLog }: CanvasStageProps) {
       <div ref={hostRef} className={cn("relative min-h-0 flex-1 overflow-auto", showGrid && "tk-canvas-grid")}>
         <div aria-hidden className="tk-canvas-vignette pointer-events-none absolute inset-0" />
 
-        {!manifest || !activePageId ? (
+        {!manifest ? (
           <div className="relative h-full" />
+        ) : !activePageId ? (
+          <div className="relative grid min-h-full place-items-center px-6">
+            <EmptyState
+              icon={<Layers className="size-5" />}
+              title={t("studio.noPages")}
+              description={t("studio.noPagesBody")}
+              action={
+                <Button variant="primary" size="sm" icon={<Plus className="size-3.5" />} onClick={() => useEditor.getState().togglePanel("left", true)}>
+                  {t("studio.newPage")}
+                </Button>
+              }
+            />
+          </div>
         ) : page && page.blocks.length === 0 ? (
           <div className="relative grid min-h-full place-items-center px-6">
             <EmptyState
