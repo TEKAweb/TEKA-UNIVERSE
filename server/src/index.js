@@ -19,7 +19,10 @@ const host = "0.0.0.0";
 
 const state = await ready;
 if (!state.ok) {
-  console.error("[teka] refusing to listen — persistence layer failed to initialize. Fix DATABASE_URL / disk access and restart.");
+  console.error(`[teka] refusing to listen — persistence layer failed to initialize (${state.code ?? "store_unavailable"}). Fix DATABASE_URL / disk access and restart.`);
+  if (state.code === "database_not_configured") {
+    console.error("[teka] production requires a durable database: set DATABASE_URL to a managed PostgreSQL connection string (docs/DATABASE.md).");
+  }
   process.exit(1);
 }
 

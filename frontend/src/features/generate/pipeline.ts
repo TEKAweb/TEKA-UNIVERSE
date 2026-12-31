@@ -1,20 +1,21 @@
 import type { GenerationMode } from "@/lib/types";
+import type { MessageKey } from "@/i18n";
 
 export interface ModeOption {
   value: GenerationMode;
-  label: string;
+  labelKey: MessageKey;
 }
 
 export const MODE_OPTIONS: ModeOption[] = [
-  { value: "prompt_to_website", label: "Prompt to website" },
-  { value: "screenshot_to_website", label: "Screenshot to website" },
-  { value: "prompt_to_component", label: "Prompt to component" },
-  { value: "prompt_to_section", label: "Prompt to section" },
-  { value: "prompt_to_layout", label: "Prompt to layout" },
-  { value: "ai_redesign", label: "AI redesign" },
-  { value: "ai_refactor", label: "AI refactor" },
-  { value: "ai_bug_fix", label: "AI bug fix" },
-  { value: "content_generation", label: "Content generation" },
+  { value: "prompt_to_website", labelKey: "generate.mode.prompt_to_website" },
+  { value: "screenshot_to_website", labelKey: "generate.mode.screenshot_to_website" },
+  { value: "prompt_to_component", labelKey: "generate.mode.prompt_to_component" },
+  { value: "prompt_to_section", labelKey: "generate.mode.prompt_to_section" },
+  { value: "prompt_to_layout", labelKey: "generate.mode.prompt_to_layout" },
+  { value: "ai_redesign", labelKey: "generate.mode.ai_redesign" },
+  { value: "ai_refactor", labelKey: "generate.mode.ai_refactor" },
+  { value: "ai_bug_fix", labelKey: "generate.mode.ai_bug_fix" },
+  { value: "content_generation", labelKey: "generate.mode.content_generation" },
 ];
 
 /** Credit costs mirror the backend wallet rules and the demo backend map exactly
@@ -36,22 +37,18 @@ export const STAGE_ORDER = [
   "codegen", "dependency_validation", "compile", "error_detection", "refinement",
 ] as const;
 
-export const STAGE_LABELS: Record<string, string> = {
-  intent: "Understanding intent",
-  requirements: "Gathering requirements",
-  page_plan: "Planning pages",
-  design_system: "Composing design system",
-  components: "Building components",
-  codegen: "Generating code",
-  dependency_validation: "Validating dependencies",
-  compile: "Compiling output",
-  error_detection: "Detecting errors",
-  refinement: "Polishing result",
-};
-
-export function stageLabel(key: string): string {
-  return STAGE_LABELS[key] ?? key.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-}
+const STAGE_KEYS = {
+  intent: "generate.stage.intent",
+  requirements: "generate.stage.requirements",
+  page_plan: "generate.stage.page_plan",
+  design_system: "generate.stage.design_system",
+  components: "generate.stage.components",
+  codegen: "generate.stage.codegen",
+  dependency_validation: "generate.stage.dependency_validation",
+  compile: "generate.stage.compile",
+  error_detection: "generate.stage.error_detection",
+  refinement: "generate.stage.refinement",
+} as const;
 
 export type StageStatus = "pending" | "running" | "done" | "failed";
 
@@ -89,11 +86,17 @@ export function mergeStages(reported: { key: string; status: string; ms: number 
   return [...known, ...extra];
 }
 
+/** Localized stage label; unknown keys keep a humanized raw key. */
+export function stageLabel(key: string, t: (key: MessageKey) => string): string {
+  const known = (STAGE_KEYS as Record<string, MessageKey>)[key];
+  return known ? t(known) : key.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+
 export const EXAMPLE_PROMPTS: { text: string; tag: string }[] = [
+  { text: "یک وبسایت رستوران لوکس به نام رامینه، تیره و شیک، با رزرو آنلاین", tag: "فارسی · رستوران" },
+  { text: "یک لندینگ مینیمال برای استارتاپ نرم‌افزاری به نام کایت", tag: "فارسی · استارتاپ" },
   { text: "A luxury restaurant website for Ramine with online reservations, dark and elegant", tag: "EN · restaurant" },
   { text: "A minimal SaaS landing for a developer tool called Kite", tag: "EN · SaaS" },
-  { text: "یک وبسایت رستوران لوکس به نام رامینه", tag: "FA · رستوران" },
-  { text: "یک لندینگ مینیمال برای استارتاپ نرم‌افزاری به نام کایت", tag: "FA · استارتاپ" },
 ];
 
 export interface Panel {

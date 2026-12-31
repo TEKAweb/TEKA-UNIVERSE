@@ -13,7 +13,7 @@
 import express from "express";
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join, normalize } from "node:path";
+import { dirname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { authRoutes, authenticate } from "./auth.js";
 import { meRoutes } from "./me.js";
@@ -37,7 +37,7 @@ import { nowIso, ah } from "./util.js";
 import { recoverOrphans, startQueueWorker, pokeQueue, queueHealth, shutdownQueue } from "./queue.js";
 import { acquireOrRenewLease } from "./leases.js";
 import { startRateLimitSweep } from "./ratelimit.js";
-import { closeStore } from "./store.js";
+import { closeStore, isDatabaseUnavailableError, isEphemeral, persistenceClass, storeDiagnostics } from "./store.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -118,8 +118,9 @@ async function bootstrap() {
 void bootstrap()
   .then(() => readyResolve({ ok: true }))
   .catch((err) => {
-    console.error("[teka] FATAL: persistence layer failed to initialize:", err);
-    readyResolve({ ok: false, error: String(err?.message ?? err) });
+    console.error("[teka] FATAL: persistence layer failed to initialize:", err?.message ?? err);
+    if (err?.hint) console.error(`[teka] fix: ${err.hint}`);
+    readyResolve({ ok: false, error: String(err?.message ?? err), code: err?.code ?? "store_unavailable" });
   });
 
 /* every request waits for the store — serverless included — and fails
@@ -129,7 +130,14 @@ app.use((req, res, next) => {
     .then((state) => {
       if (state.ok) return next();
       if (req.path.startsWith("/api")) {
-        res.status(503).json({ message: "The persistence layer is not available — the deployment is misconfigured.", code: "store_unavailable" });
+        res.setHeader("Retry-After", "30");
+        res.status(503).json({
+          message: state.code === "database_not_configured"
+            ? "The database is not configured — nothing can be stored until the deployment sets DATABASE_URL to a managed PostgreSQL instance."
+            : "The persistence layer is not available — the deployment is misconfigured.",
+          code: state.code ?? "store_unavailable",
+          ...(state.code === "database_not_configured" ? { hint: "Provision PostgreSQL and set DATABASE_URL (docs/DATABASE.md). Data is never written to a temporary store in production." } : {}),
+        });
       } else {
         res.status(503).type("html").send("<h1>TEKA UNIVERSE is starting up</h1><p>The persistence layer is not available. Check DATABASE_URL and the server logs.</p>");
       }
@@ -160,24 +168,39 @@ api.use("/payments", paymentRoutes()); // ZarinPal — create, verify (gateway c
 api.use("/contact", contactRoutes()); // generated sites → Telegram (bot token encrypted at rest)
 api.use("/admin", adminRoutes());
 
-/* liveness — answers once the process is up, no database round-trip */
+/* liveness — answers once the process is up, no database round-trip.
+   `persistence` tells the truth about durability: "ephemeral" means nothing
+   written here survives a restart (never the case in production unless the
+   operator opted in — see store.js). */
 api.get("/health", (_req, res) => {
-  res.json({ ok: true, time: nowIso(), engine: engine() });
+  res.json({
+    ok: true, time: nowIso(), engine: engine(),
+    persistence: persistenceClass(),
+    ...(isEphemeral() ? { warning: "ephemeral store — data is not durable and will be lost on restart" } : {}),
+  });
 });
 
 /* readiness — real database + queue state; 503 when not ready */
 api.get("/health/ready", ah(async (_req, res) => {
   const state = await ready;
   if (!state.ok) {
-    return res.status(503).json({ ready: false, store: "unavailable", error: state.error });
+    return res.status(503).json({ ready: false, store: "unavailable", error: state.error, code: state.code ?? "store_unavailable" });
   }
   let dbOk = true;
-  try { await db.get("SELECT 1 AS ok"); } catch { dbOk = false; }
-  const queue = await queueHealth();
+  let diagnostics = null;
+  try {
+    await db.get("SELECT 1 AS ok");
+    diagnostics = await storeDiagnostics();
+  } catch (err) {
+    dbOk = false;
+    diagnostics = { error: isDatabaseUnavailableError(err) ? "database_unavailable" : "query_failed" };
+  }
+  const queue = dbOk ? await queueHealth().catch(() => ({ error: "unavailable" })) : null;
   res.status(dbOk ? 200 : 503).json({
     ready: dbOk,
     engine: engine(),
     database: dbOk ? "ok" : "unreachable",
+    store: diagnostics,
     queue,
     time: nowIso(),
   });
@@ -201,8 +224,9 @@ app.use("/api", (_req, res) => {
   res.status(404).json({ message: "Endpoint not found.", code: "not_found" });
 });
 
-/* static frontend (production: frontend/dist) */
-const staticDir = process.env.TEKA_STATIC_DIR ?? join(here, "..", "..", "frontend", "dist");
+/* static frontend (production: frontend/dist). Always absolute — res.sendFile
+   refuses relative paths, and a relative TEKA_STATIC_DIR must not 500 the SPA. */
+const staticDir = resolve(process.env.TEKA_STATIC_DIR ?? join(here, "..", "..", "frontend", "dist"));
 const hasFrontend = existsSync(join(staticDir, "index.html"));
 if (hasFrontend) {
   app.use(express.static(staticDir, { index: "index.html", maxAge: "1h", setHeaders: setImmuableAssets }));
@@ -217,17 +241,30 @@ function setImmuableAssets(res, path) {
   if (normalize(path).includes(`${normalize("/assets/")}`)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
 }
 
-/* JSON error handler */
+/* JSON error handler. A database that becomes unreachable mid-flight (lost
+   connection, timeouts, shutdown, exhausted resources) answers a controlled,
+   retryable 503 — never a misleading 500 and never a half-written response. */
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, _next) => {
   const status = err?.type === "entity.too.large" ? 413 : err?.status ?? 500;
-  if (status >= 500) {
+  const unavailable = status >= 500 && isDatabaseUnavailableError(err);
+  const finalStatus = unavailable ? 503 : status;
+  if (finalStatus >= 500) {
     console.error(JSON.stringify({
       ts: nowIso(), level: "error", request_id: req?.requestId ?? null,
       path: req?.path ?? null, message: String(err?.message ?? err).slice(0, 400),
+      ...(unavailable ? { database_unavailable: true } : {}),
     }));
   }
-  res.status(status).json({ message: status === 413 ? "Payload too large." : "Server error — the incident was logged.", code: status >= 500 ? "server_error" : "bad_request" });
+  if (unavailable) res.setHeader("Retry-After", "5");
+  res.status(finalStatus).json({
+    message: finalStatus === 413
+      ? "Payload too large."
+      : unavailable
+        ? "The database is temporarily unreachable — nothing was changed. Please retry in a few seconds."
+        : "Server error — the incident was logged.",
+    code: unavailable ? "database_unavailable" : finalStatus >= 500 ? "server_error" : "bad_request",
+  });
 });
 
 /** Graceful lifecycle: stop the queue, then close the pool. Used by index.js. */

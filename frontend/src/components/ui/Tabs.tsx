@@ -23,7 +23,7 @@ export function Tabs({ tabs, active, onChange, className, compact }: { tabs: Tab
           {t.icon}
           {t.label}
           {t.badge !== undefined ? (
-            <span className="ml-0.5 rounded bg-violet/20 text-violet-soft px-1.5 text-2xs font-semibold">{t.badge}</span>
+            <span className="ms-0.5 rounded bg-violet/20 text-violet-soft px-1.5 text-2xs font-semibold">{t.badge}</span>
           ) : null}
         </button>
       ))}

@@ -11,13 +11,14 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/stores/auth";
 import { cn } from "@/lib/utils";
+import { useT, type MessageKey } from "@/i18n";
 
 interface Action {
   id: string;
   label: string;
   hint?: string;
   icon: React.ReactNode;
-  group: "Navigate" | "Create" | "Projects" | "Account";
+  group: MessageKey;
   run: () => void;
 }
 
@@ -27,6 +28,7 @@ export function CommandPalette() {
   const { user, logout } = useAuth();
   const { list } = useProjects();
   const motionKit = useMotion();
+  const t = useT();
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   // state (not a ref) so arrow-key navigation actually repaints the highlight
@@ -43,26 +45,26 @@ export function CommandPalette() {
 
   const actions = useMemo<Action[]>(() => {
     const nav: Action[] = [
-      { id: "nav-dash", label: "Go to Dashboard", icon: <LayoutDashboard className="size-4" />, group: "Navigate", run: () => navigate("/app") },
-      { id: "nav-projects", label: "Browse projects", icon: <FolderKanban className="size-4" />, group: "Navigate", run: () => navigate("/app?view=projects") },
-      { id: "nav-generate", label: "Generate with AI", icon: <Sparkles className="size-4" />, group: "Navigate", run: () => navigate("/generate") },
-      { id: "nav-motion", label: "Open Motion Lab", icon: <Waves className="size-4" />, group: "Navigate", run: () => navigate("/motion-lab") },
+      { id: "nav-dash", label: t("palette.goDashboard"), icon: <LayoutDashboard className="size-4" />, group: "palette.groupNavigate", run: () => navigate("/app") },
+      { id: "nav-projects", label: t("palette.browseProjects"), icon: <FolderKanban className="size-4" />, group: "palette.groupNavigate", run: () => navigate("/app?view=projects") },
+      { id: "nav-generate", label: t("palette.generateAi"), icon: <Sparkles className="size-4" />, group: "palette.groupNavigate", run: () => navigate("/generate") },
+      { id: "nav-motion", label: t("palette.openMotionLab"), icon: <Waves className="size-4" />, group: "palette.groupNavigate", run: () => navigate("/motion-lab") },
     ];
     const create: Action[] = [
-      { id: "new-project", label: "New empty project", hint: "Ctrl N", icon: <Wand2 className="size-4" />, group: "Create", run: () => navigate("/generate?mode=blank") },
+      { id: "new-project", label: t("palette.newEmptyProject"), hint: "Ctrl N", icon: <Wand2 className="size-4" />, group: "palette.groupCreate", run: () => navigate("/generate?mode=blank") },
     ];
     const projects: Action[] = list.slice(0, 8).map((p) => ({
       id: `open-${p.id}`,
       label: p.name,
       icon: <FolderKanban className="size-4" />,
-      group: "Projects",
+      group: "palette.groupProjects",
       run: () => navigate(`/studio/${p.id}`),
     }));
     const account: Action[] = user
-      ? [{ id: "logout", label: "Sign out", icon: <LogOut className="size-4" />, group: "Account", run: () => void logout() }]
+      ? [{ id: "logout", label: t("nav.signOut"), icon: <LogOut className="size-4" />, group: "palette.groupAccount", run: () => void logout() }]
       : [];
     return [...nav, ...create, ...projects, ...account];
-  }, [navigate, list, user, logout]);
+  }, [navigate, list, user, logout, t]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -90,7 +92,7 @@ export function CommandPalette() {
         className="fixed inset-0 z-[70] flex items-start justify-center px-4 pt-[14vh]"
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={t("palette.title")}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -116,18 +118,18 @@ export function CommandPalette() {
                 if (e.key === "Enter" && flat[activeIdx]) { flat[activeIdx].run(); setPaletteOpen(false); }
                 if (e.key === "Escape") setPaletteOpen(false);
               }}
-              placeholder="Search projects, actions, navigation…"
+              placeholder={t("palette.placeholder")}
               className="flex-1 bg-transparent text-sm outline-none placeholder:text-ink-muted/60"
             />
             <Kbd>ESC</Kbd>
           </div>
           <div className="max-h-80 overflow-y-auto p-2">
             {flat.length === 0 ? (
-              <p className="py-8 text-center text-sm text-ink-muted">No matches</p>
+              <p className="py-8 text-center text-sm text-ink-muted">{t("palette.noMatches")}</p>
             ) : (
               groups.map(([group, items]) => (
                 <div key={group} className="mb-1">
-                  <p className="px-3 pt-2 pb-1 text-2xs font-semibold uppercase tracking-wider text-ink-muted/70">{group}</p>
+                  <p className="px-3 pt-2 pb-1 text-2xs font-semibold uppercase tracking-wider text-ink-muted/70">{t(group)}</p>
                   {items.map((a) => {
                     const idx = flat.indexOf(a);
                     const active = idx === activeIdx;
@@ -142,8 +144,8 @@ export function CommandPalette() {
                         onClick={() => { a.run(); setPaletteOpen(false); }}
                       >
                         {a.icon}
-                        <span className="flex-1 truncate text-start">{a.label}</span>
-                        {a.hint ? <Kbd>{a.hint}</Kbd> : <ArrowRight className="size-3.5 opacity-40" />}
+                        <span className="flex-1 truncate text-start"><bdi>{a.label}</bdi></span>
+                        {a.hint ? <Kbd>{a.hint}</Kbd> : <ArrowRight className="size-3.5 opacity-40 rtl:-scale-x-100" />}
                       </button>
                     );
                   })}

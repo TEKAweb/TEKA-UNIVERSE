@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { t } from "@/i18n";
 
 /**
  * Route-level error boundary — a crashed feature (bad data, failed dynamic
@@ -32,23 +33,22 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div role="alert" className="min-h-[60vh] grid place-items-center px-6">
         <div className="max-w-md text-center space-y-4">
-          <h1 className="text-xl font-semibold">Something broke on this screen</h1>
+          <h1 className="text-xl font-semibold">{t("error.title")}</h1>
           <p className="text-sm opacity-70">
-            The rest of the app is unaffected — you can go back or reload. The
-            incident was logged; nothing was silently hidden.
+            {t("error.body")}
           </p>
           <div className="flex items-center justify-center gap-3 pt-2">
             <button
               className="rounded-lg border px-4 py-2 text-sm hover:bg-white/5"
               onClick={() => this.setState({ error: null })}
             >
-              Try again
+              {t("common.retry")}
             </button>
             <a
               className="rounded-lg border px-4 py-2 text-sm hover:bg-white/5"
               href="/app"
             >
-              Back to dashboard
+              {t("error.backToDashboard")}
             </a>
           </div>
         </div>

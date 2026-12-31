@@ -9,6 +9,7 @@ import { useHotkey } from "@/hooks";
 import { useMotion } from "@/design-system/motion";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, Skeleton, Spinner } from "@/components/ui/primitives";
+import { cn } from "@/lib/utils";
 import { errText, makeLog } from "./shared";
 import type { PushLog, StudioLogEntry } from "./shared";
 import TopBar from "./TopBar";
@@ -20,6 +21,7 @@ import CodeView from "./CodeView";
 import { CopilotPanel } from "./CopilotPanel";
 import { AiPanel } from "./AiPanel";
 import { StudioPanels } from "./StudioPanels";
+import { useT } from "@/i18n";
 
 type LoadStatus = "loading" | "error" | "ready";
 
@@ -36,6 +38,7 @@ function isTyping(): boolean {
 
 export default function StudioPage() {
   const { projectId } = useParams();
+  const t = useT();
   const navigate = useNavigate();
   const motionKit = useMotion();
 
@@ -43,6 +46,7 @@ export default function StudioPage() {
   const [errorText, setErrorText] = useState("");
   const [logs, setLogs] = useState<StudioLogEntry[]>(() => [makeLog("TEKA Studio console ready")]);
   const [codeOpen, setCodeOpen] = useState(false);
+  const hiddenPanels = useEditor((s) => s.hiddenPanels);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -79,22 +83,54 @@ export default function StudioPage() {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
+  /* autosave — the canvas is written to the project (a PATCH, not a version)
+     shortly after the last edit, so work survives a closed tab, a crash or a
+     jump to another screen. Versions stay explicit (Save / Ctrl+S). A save
+     started for an older snapshot never marks newer edits as saved. */
+  const manifestJson = useEditor((s) => (s.manifest ? JSON.stringify(s.manifest) : ""));
+  const autosaveTimer = useRef<number | null>(null);
+  useEffect(() => {
+    if (!dirty || !projectId) return;
+    if (autosaveTimer.current) window.clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = window.setTimeout(async () => {
+      const st = useEditor.getState();
+      if (!st.projectId || !st.manifest || !st.dirty) return;
+      const snapshot = JSON.stringify(st.manifest);
+      useEditor.setState({ saving: true });
+      try {
+        await api.updateProject(st.projectId, { manifest: st.manifest, autosave: true });
+        const current = useEditor.getState();
+        useEditor.setState({
+          saving: false,
+          ...(JSON.stringify(current.manifest) === snapshot ? { dirty: false, lastSavedAt: new Date().toISOString() } : {}),
+        });
+        useEditor.setState({ saveError: null });
+        pushLog("autosave — canvas persisted", "success");
+      } catch (err) {
+        // the canvas stays dirty and the status bar shows the failure — never a silent loss
+        useEditor.setState({ saving: false, saveError: errText(err) });
+        pushLog(`autosave failed — ${errText(err)}`, "error");
+      }
+    }, 1500);
+    return () => { if (autosaveTimer.current) window.clearTimeout(autosaveTimer.current); };
+  }, [dirty, manifestJson, projectId, pushLog]);
+
   /* save — shared by button and hotkey through a ref (the hook captures handlers once) */
   const save = useCallback(async () => {
     const st = useEditor.getState();
     if (!st.projectId || !st.manifest) return;
     if (!st.dirty) {
-      toast("info", "Nothing to save", "The canvas matches the last saved version.");
+      toast("info", t("studio.nothingToSave"), t("studio.nothingToSaveBody"));
       return;
     }
     setSaving(true);
     try {
-      await api.saveVersion(st.projectId, st.manifest, "Manual save");
+      await api.saveVersion(st.projectId, st.manifest, t("studio.manualSave"));
       st.markSaved(new Date().toISOString());
-      toast("success", "Version saved", "Restore it anytime from History.");
+      toast("success", t("studio.versionSaved"), t("studio.versionSavedBody"));
       pushLog("save — new version recorded", "success");
     } catch (err) {
-      toast("error", "Save failed", errText(err));
+      toast("error", t("studio.saveFailed"), errText(err));
       pushLog(`save failed — ${errText(err)}`, "error");
     } finally {
       setSaving(false);
@@ -105,6 +141,25 @@ export default function StudioPage() {
   useHotkey({ key: "s", meta: true }, () => { void saveRef.current(); });
   useHotkey({ key: "i", meta: true }, () => setCopilotOpen((v) => !v));
   useHotkey({ key: "k", meta: true }, () => setAiOpen((v) => !v));
+
+  /* editing shortcuts — never while the user is typing in a field or the code
+     editor (native undo/redo/copy must win there) */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping()) return;
+      const ed = useEditor.getState();
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === "d") { e.preventDefault(); ed.duplicateSelected(); return; }
+      if (mod && key === "c") { if (ed.selectedIds.length) { e.preventDefault(); ed.copySelected(); } return; }
+      if (mod && key === "v") { e.preventDefault(); ed.paste(); return; }
+      if (mod && key === "a") { e.preventDefault(); ed.selectAll(); return; }
+      if (!mod && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); ed.removeSelected(); return; }
+      if (!mod && e.key === "Escape") { ed.select(null); return; }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   /* undo / redo — redo must be registered before undo: the undo combo also
      matches Shift variants, so a flag suppresses the duplicate firing. */
@@ -168,7 +223,7 @@ export default function StudioPage() {
         <div className="flex h-10 shrink-0 items-center gap-2 border-t border-line bg-bg-2/60 px-3">
           <Skeleton className="h-6 w-20" />
           <span className="flex items-center gap-2 text-2xs text-ink-muted">
-            <Spinner className="size-3" /> Loading project…
+            <Spinner className="size-3" /> {t("common.loadingWorkspace")}
           </span>
         </div>
       </motion.div>
@@ -187,14 +242,14 @@ export default function StudioPage() {
         >
           <EmptyState
             icon={<AlertTriangle className="size-5" />}
-            title="Could not open project"
-            description={errorText || "The project is unavailable right now."}
+            title={t("studio.couldNotOpen")}
+            description={errorText || t("studio.couldNotOpenBody")}
             action={
               <div className="flex gap-2">
                 <Button variant="outline" icon={<RefreshCw className="size-3.5" />} onClick={() => void load()}>
-                  Try again
+                  {t("common.retry")}
                 </Button>
-                <Button variant="ghost" onClick={() => navigate("/app")}>Back to dashboard</Button>
+                <Button variant="ghost" onClick={() => navigate("/app")}>{t("error.backToDashboard")}</Button>
               </div>
             }
           />
@@ -225,11 +280,22 @@ export default function StudioPage() {
       >
         <StudioPanels
           left={<LeftPanel onLog={pushLog} />}
-          center={codeOpen ? <CodeView onLog={pushLog} /> : <CanvasStage frameRef={frameRef} onLog={pushLog} />}
+          /* Both views stay mounted and only one is visible: switching to the
+             code view neither reloads the canvas iframe nor discards unsynced code. */
+          center={
+            <>
+              <div className={cn("flex min-h-0 flex-1 flex-col", codeOpen && "hidden")}>
+                <CanvasStage frameRef={frameRef} onLog={pushLog} />
+              </div>
+              <div className={cn("flex min-h-0 flex-1 flex-col", !codeOpen && "hidden")}>
+                <CodeView onLog={pushLog} />
+              </div>
+            </>
+          }
           right={<Inspector onLog={pushLog} />}
         />
       </motion.div>
-      <BottomPanel logs={logs} frameRef={frameRef} onLog={pushLog} />
+      {hiddenPanels.includes("bottom") ? null : <BottomPanel logs={logs} frameRef={frameRef} onLog={pushLog} />}
       <CopilotPanel open={copilotOpen} onClose={() => setCopilotOpen(false)} onLog={pushLog} />
       <AiPanel open={aiOpen} onClose={() => setAiOpen(false)} onLog={pushLog} />
     </div>

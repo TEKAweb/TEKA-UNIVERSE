@@ -8,6 +8,7 @@ import AuthPage from "@/features/auth/AuthPage";
 import GithubCompletePage from "@/features/auth/GithubCompletePage";
 import { PaymentFailedPage, PaymentSuccessPage } from "@/features/payments/PaymentResultPage";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { t } from "@/i18n";
 
 /* Route-level code splitting — the landing/auth surfaces stay tiny and the
  * heavy workspaces (studio, motion lab, admin) load on demand instead of
@@ -23,7 +24,7 @@ function RouteFallback() {
   return (
     <div className="min-h-[40vh] grid place-items-center">
       <div className="animate-pulse text-sm opacity-60" role="status" aria-live="polite">
-        Loading workspace…
+        {t("common.loadingWorkspace")}
       </div>
     </div>
   );

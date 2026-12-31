@@ -12,22 +12,23 @@ import { CommandPalette } from "./CommandPalette";
 import { Button } from "@/components/ui/Button";
 import { Badge, Kbd, RingProgress } from "@/components/ui/primitives";
 import { TekaPrism } from "@/components/Brand";
+import { cn, initials } from "@/lib/utils";
+import { useLocale, useT, formatNumber, type MessageKey } from "@/i18n";
 import { useHotkey } from "@/hooks";
 import { applyAppearance } from "@/design-system/tokens";
-import { cn, initials } from "@/lib/utils";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import type { AppNotification } from "@/lib/types";
 
-const NAV = [
-  { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { to: "/generate", label: "Generate", icon: Sparkles },
-  { to: "/motion-lab", label: "Motion Lab", icon: Waves },
-  { to: "/app?view=projects", label: "Projects", icon: FolderKanban },
-  { to: "/settings", label: "Settings", icon: Settings },
+const NAV: ReadonlyArray<{ to: string; label: MessageKey; icon: typeof LayoutDashboard; end?: boolean }> = [
+  { to: "/app", label: "nav.dashboard", icon: LayoutDashboard, end: true },
+  { to: "/generate", label: "nav.generate", icon: Sparkles },
+  { to: "/motion-lab", label: "nav.motionLab", icon: Waves },
+  { to: "/app?view=projects", label: "nav.projects", icon: FolderKanban },
+  { to: "/settings", label: "nav.settings", icon: Settings },
 ];
 
-const ADMIN_NAV = { to: "/admin", label: "Admin", icon: ShieldCheck, end: false };
+const ADMIN_NAV = { to: "/admin", label: "nav.admin" as MessageKey, icon: ShieldCheck, end: false };
 
 /** Document direction — mobile drawer slides from the correct edge in RTL. */
 function langDir(): "rtl" | "ltr" {
@@ -37,6 +38,7 @@ function langDir(): "rtl" | "ltr" {
 function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [items, setItems] = useState<AppNotification[]>([]);
   const motionKit = useMotion();
+  const t = useT();
   useEffect(() => {
     if (!open) return;
     api.notifications().then(setItems).catch(() => setItems([]));
@@ -50,25 +52,25 @@ function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => v
           <motion.div
             key="notifications"
             role="dialog"
-            aria-label="Notifications"
+            aria-label={t("nav.notifications")}
             initial={motionKit.still ? false : { opacity: 0, y: -6, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
             transition={{ duration: motionKit.duration, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute end-0 top-12 z-40 w-80 origin-top-right overflow-hidden rounded-xl border border-line tk-lux-glass"
+            className="absolute end-0 top-12 z-40 w-80 origin-top-right overflow-hidden rounded-xl border border-line tk-lux-glass rtl:origin-top-left"
           >
             <div className="flex h-11 items-center justify-between border-b border-line px-4">
-              <span className="text-sm font-medium">Notifications</span>
+              <span className="text-sm font-medium">{t("nav.notifications")}</span>
               <button
                 className="text-2xs text-ink-muted hover:text-ink"
                 onClick={async () => { await api.markAllNotificationsRead(); setItems(items.map((i) => ({ ...i, read_at: new Date().toISOString() }))); }}
               >
-                Mark all read
+                {t("nav.markAllRead")}
               </button>
             </div>
             <div className="max-h-72 overflow-y-auto">
               {items.length === 0 ? (
-                <p className="py-6 text-center text-xs text-ink-muted">Nothing yet</p>
+                <p className="py-6 text-center text-xs text-ink-muted">{t("nav.noNotifications")}</p>
               ) : (
                 items.map((n) => (
                   <button
@@ -98,15 +100,10 @@ export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const motionKit = useMotion();
-
-  const locale = useAuth((s) => s.user?.locale) ?? "en";
-  /* the whole workspace follows the account language — Persian users get a
-     genuinely RTL product, not just translated strings */
-  useEffect(() => {
-    const root = document.documentElement;
-    root.lang = locale;
-    root.dir = locale === "fa" ? "rtl" : "ltr";
-  }, [locale]);
+  const t = useT();
+  const locale = useLocale();
+  /* the document language/direction is owned by the i18n store (one writer);
+     the account's locale is synced into it by the auth store */
 
   useHotkey({ key: "n", meta: true }, () => navigate("/generate"));
   useEffect(() => { applyAppearance({ mode: themeMode }); }, [themeMode]);
@@ -133,14 +130,14 @@ export function AppShell() {
           </span>
           <span className="tk-gradient-text">TEKA UNIVERSE</span>
         </NavLink>
-        <button className="ms-auto lg:hidden text-ink-muted" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar"><X className="size-4" /></button>
+        <button className="ms-auto lg:hidden text-ink-muted" onClick={() => setSidebarOpen(false)} aria-label={t("nav.closeSidebar")}><X className="size-4" /></button>
       </div>
       <nav className="flex-1 overflow-y-auto p-3 space-y-1">
         {(user?.is_admin ? [...NAV, ADMIN_NAV] : NAV).map(({ to, label, icon: Icon, end }) => {
           const active = isActiveRoute(to, end);
           return (
             <NavLink
-              key={label}
+              key={to}
               to={to}
               end={end}
               aria-current={active ? "page" : undefined}
@@ -158,7 +155,7 @@ export function AppShell() {
                 />
               ) : null}
               <Icon className={cn("relative z-10 size-4 transition-colors", active ? "text-violet-soft" : "")} />
-              <span className="relative z-10">{label}</span>
+              <span className="relative z-10">{t(label)}</span>
             </NavLink>
           );
         })}
@@ -166,15 +163,15 @@ export function AppShell() {
       <div className="border-t border-line p-4 space-y-3">
         <div className="flex items-center gap-3">
           <RingProgress value={(credits / Math.max(1, allowance)) * 100} size={44} stroke={5}>
-            <span className="text-2xs font-semibold">{credits}</span>
+            <span className="text-2xs font-semibold">{formatNumber(credits, locale)}</span>
           </RingProgress>
           <div className="text-xs">
-            <p className="font-medium">AI credits</p>
-            <p className="text-ink-muted text-2xs">{credits} / {allowance} this cycle</p>
+            <p className="font-medium">{t("nav.aiCredits")}</p>
+            <p className="text-ink-muted text-2xs">{t("nav.cycleUsage", { credits: formatNumber(credits, locale), allowance: formatNumber(allowance, locale) })}</p>
           </div>
         </div>
         <Button size="sm" className="w-full" onClick={() => navigate("/generate")} icon={<Sparkles className="size-3.5" />}>
-          New generation
+          {t("nav.newGeneration")}
         </Button>
       </div>
     </aside>
@@ -209,21 +206,21 @@ export function AppShell() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="tk-chrome tk-chrome-inset tk-hairline-glow relative flex h-16 shrink-0 items-center gap-3 border-b border-line px-4 lg:px-6">
-          <button className="grid size-9 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink lg:hidden" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar"><Menu className="size-5" /></button>
+          <button className="grid size-9 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink lg:hidden" onClick={() => setSidebarOpen(true)} aria-label={t("nav.openSidebar")}><Menu className="size-5" /></button>
           <button
             onClick={() => setPaletteOpen(true)}
             className="group flex h-9 w-64 items-center gap-2.5 rounded-lg border border-line bg-surface-2/60 px-3 text-xs text-ink-muted transition-all duration-300 hover:border-violet/40 hover:bg-surface-2 hover:shadow-[0_0_24px_-10px_rgb(var(--tk-primary)/0.6)]"
           >
             <Search className="size-3.5 transition-colors group-hover:text-violet-soft" />
-            <span className="flex-1 text-start">Search anything…</span>
+            <span className="flex-1 text-start">{t("nav.searchAnything")}</span>
             <span className="flex gap-1"><Kbd>⌘</Kbd><Kbd>K</Kbd></span>
           </button>
           <div className="ms-auto flex items-center gap-2">
-            <Badge tone="violet" className="hidden sm:inline-flex"><CreditCard className="size-3" /> {credits} credits</Badge>
+            <Badge tone="violet" className="hidden sm:inline-flex"><CreditCard className="size-3" /> {t("nav.creditsBadge", { credits: formatNumber(credits, locale) })}</Badge>
             <button
               className="grid size-9 place-items-center rounded-lg text-ink-muted transition-all duration-300 hover:bg-surface-2 hover:text-ink hover:shadow-[0_0_20px_-8px_rgb(var(--tk-primary)/0.55)]"
               onClick={() => setThemeMode(themeMode === "dark" ? "light" : "dark")}
-              aria-label="Toggle theme"
+              aria-label={t("nav.toggleTheme")}
             >
               {themeMode === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
             </button>
@@ -231,7 +228,7 @@ export function AppShell() {
               <button
                 className="grid size-9 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink"
                 onClick={() => setNotificationsOpen(!notificationsOpen)}
-                aria-label="Notifications"
+                aria-label={t("nav.notifications")}
                 aria-expanded={notificationsOpen}
               >
                 <Bell className="size-4" />
@@ -249,15 +246,15 @@ export function AppShell() {
                 </span>
                 <span className="hidden text-xs md:block">
                   <span className="block font-medium leading-tight">{user.name}</span>
-                  <span className="block text-2xs text-ink-muted">{user.email}</span>
+                  <span className="block text-2xs text-ink-muted"><bdi>{user.email}</bdi></span>
                 </span>
                 <button
                   className="p-1.5 text-ink-muted transition-colors hover:text-danger"
                   onClick={() => void useAuth.getState().logout()}
-                  aria-label="Sign out"
-                  title="Sign out"
+                  aria-label={t("nav.signOut")}
+                  title={t("nav.signOut")}
                 >
-                  <LogOut className="size-4" />
+                  <LogOut className="size-4 rtl:-scale-x-100" />
                 </button>
               </div>
             ) : null}

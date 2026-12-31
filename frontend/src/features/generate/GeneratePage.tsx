@@ -3,7 +3,8 @@ import { AlertTriangle, ArrowLeft, Sparkles, XCircle } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { GenerationMode, GenerationRun } from "@/lib/types";
 import { useAuth } from "@/stores/auth";
-import { sleep, formatNumber } from "@/lib/utils";
+import { sleep } from "@/lib/utils";
+import { useT, formatNumber, localizedError } from "@/i18n";
 import { Badge, Card } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ export default function GeneratePage() {
   const [panel, setPanel] = useState<Panel | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const cancelledRef = useRef(false);
+  const t = useT();
 
   useEffect(() => () => { cancelledRef.current = true; }, []);
 
@@ -54,17 +56,15 @@ export default function GeneratePage() {
       void useAuth.getState().refresh();
       setPanel({
         kind: cur.status === "canceled" ? "quota" : "error",
-        title: cur.status === "canceled" ? "Run canceled" : `Run ${cur.status}`,
-        message: cur.status === "canceled"
-          ? "The run was canceled before finishing — any credits charged for it are already back in your wallet."
-          : cur.error ?? "The run ended without a result. Credits are refunded automatically.",
+        title: cur.status === "canceled" ? t("generate.runCanceled") : t("generate.runStatus", { status: cur.status }),
+        message: cur.status === "canceled" ? t("generate.canceledMessage") : (cur.error ?? t("generate.endedNoResult")),
       });
       setRun(cur);
     } catch (e) {
       setPanel({
         kind: "error",
-        title: "Could not cancel",
-        message: e instanceof ApiError ? e.message : "Unexpected error while canceling — the run may have finished already.",
+        title: t("generate.couldNotCancel"),
+        message: e instanceof ApiError ? localizedError(e) : t("generate.cancelUnexpected"),
       });
     } finally {
       setCancelling(false);
@@ -83,10 +83,10 @@ export default function GeneratePage() {
         if (cancelledRef.current) return;
         setPanel({
           kind: "error",
-          title: "Lost connection to the run",
+          title: t("generate.lostConnection"),
           message: e instanceof ApiError
-            ? (e.status === 0 ? "Network unreachable while polling — the run may still finish server-side." : e.message)
-            : "Unexpected polling error.",
+            ? (e.status === 0 ? t("generate.pollingOffline") : localizedError(e))
+            : t("generate.pollingError"),
         });
         return;
       }
@@ -100,16 +100,16 @@ export default function GeneratePage() {
       if (cur.status === "failed" || cur.status === "canceled") {
         setPanel({
           kind: "error",
-          title: `Run ${cur.status}`,
-          message: cur.error ?? "The pipeline ended without a result. Any credits charged for this run are refunded automatically.",
+          title: t("generate.runStatus", { status: cur.status }),
+          message: cur.error ?? t("generate.endedNoResult"),
         });
         return;
       }
       if (Date.now() - startedAt > 240_000) {
         setPanel({
           kind: "error",
-          title: "Timed out waiting",
-          message: "The run exceeded four minutes without finishing. It may still complete on the server — check notifications or retry.",
+          title: t("generate.timedOut"),
+          message: t("generate.timedOutBody"),
         });
         return;
       }
@@ -133,31 +133,31 @@ export default function GeneratePage() {
         if (e.code === "star_gate_locked") {
           setPanel({
             kind: "star",
-            title: "The Free plan is one star away",
-            message: e.message,
+            title: t("generate.starAway"),
+            message: t("generate.starAwayBody"),
           });
           return;
         }
         if (e.status === 402) {
           setPanel({
             kind: "credits",
-            title: "Not enough credits",
-            message: `This run costs ${cost} credits and the wallet holds ${formatNumber(balance)}. Top-up arrives with payment integration — Pro plan grants 2,000 monthly credits.`,
+            title: t("generate.notEnoughCredits"),
+            message: t("generate.notEnoughBody", { cost: formatNumber(cost), balance: formatNumber(balance) }),
           });
           return;
         }
         if (e.status === 422) {
-          setPanel({ kind: "quota", title: "Generation rejected", message: e.message });
+          setPanel({ kind: "quota", title: t("generate.rejected"), message: localizedError(e) });
           return;
         }
         setPanel({
           kind: "error",
-          title: "Could not start the run",
-          message: e.status === 0 ? "The backend is unreachable." : e.message,
+          title: t("generate.couldNotStart"),
+          message: e.status === 0 ? t("errors.network_unreachable") : localizedError(e),
         });
         return;
       }
-      setPanel({ kind: "error", title: "Could not start the run", message: "Unexpected error." });
+      setPanel({ kind: "error", title: t("generate.couldNotStart"), message: t("errors.server_error") });
     }
   };
 
@@ -179,7 +179,7 @@ export default function GeneratePage() {
     <div className="mx-auto w-full max-w-5xl p-5 lg:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-5">
         <div className="flex items-center gap-3">
-          <h1 className="font-display text-2xl font-bold">Generate with AI</h1>
+          <h1 className="font-display text-2xl font-bold">{t("nav.generate")}</h1>
         </div>
         <div className="flex items-center gap-1.5 text-2xs">
           {STEP_LABELS.map((label, i) => (
@@ -190,7 +190,7 @@ export default function GeneratePage() {
                   i === stepIndex ? "border-violet/50 bg-violet/15 text-ink" : "border-line text-ink-muted",
                 )}
               >
-                <span className="font-mono">{i + 1}</span> {label}
+                <span className="font-mono">{i + 1}</span> {t(`generate.step.${label}`)}
               </span>
               {i < STEP_LABELS.length - 1 ? <span className="h-px w-4 bg-line" aria-hidden /> : null}
             </div>
@@ -215,10 +215,10 @@ export default function GeneratePage() {
       {step === "pipeline" ? (
         <Card className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
-            <h2 className="font-display text-lg font-semibold">Pipeline</h2>
+            <h2 className="font-display text-lg font-semibold">{t("generate.pipeline")}</h2>
             <div className="flex items-center gap-3">
               <span className="font-mono text-2xs text-ink-muted">
-                {genMode.replace(/_/g, " ")} · {cost} cr · balance {formatNumber(balance)}
+                {t(`generate.mode.${genMode}`)} · {t("generate.creditsShort", { count: formatNumber(cost) })} · {t("generate.balance", { count: formatNumber(balance) })}
               </span>
               {run && (run.status === "queued" || run.status === "running") && !panel ? (
                 <Button
@@ -228,7 +228,7 @@ export default function GeneratePage() {
                   onClick={() => void cancelRun()}
                   disabled={cancelling}
                 >
-                  {cancelling ? "Canceling…" : "Cancel run"}
+                  {cancelling ? t("generate.canceling") : t("generate.cancelRun")}
                 </Button>
               ) : null}
             </div>
@@ -244,8 +244,8 @@ export default function GeneratePage() {
                 <p className="mt-1.5 mb-3 text-xs text-ink-muted">{panel.message}</p>
                 <StarGateCard compact />
                 <div className="mt-3">
-                  <Button variant="outline" size="sm" icon={<ArrowLeft className="size-3.5" />} onClick={backToBrief}>
-                    Back to brief
+                  <Button variant="outline" size="sm" icon={<ArrowLeft className="size-3.5 rtl:rotate-180" />} onClick={backToBrief}>
+                    {t("generate.backToBrief")}
                   </Button>
                 </div>
               </div>
@@ -263,7 +263,7 @@ export default function GeneratePage() {
                 <p className="mt-1.5 text-xs text-ink-muted">{panel.message}</p>
                 <div className="mt-3">
                   <Button variant="outline" size="sm" icon={<ArrowLeft className="size-3.5" />} onClick={backToBrief}>
-                    Back to brief
+                    {t("generate.backToBrief")}
                   </Button>
                 </div>
               </div>
@@ -279,7 +279,7 @@ export default function GeneratePage() {
       {step !== "brief" ? (
         <p className="mt-5 flex items-center gap-1.5 text-2xs text-ink-muted">
           <Sparkles className="size-3 shrink-0" aria-hidden />
-          Keep this tab open while the run is in progress — closing it stops the live progress view.
+          {t("generate.keepTabOpen")}
         </p>
       ) : null}
     </div>

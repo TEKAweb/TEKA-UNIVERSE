@@ -25,7 +25,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
 
 /* in-process import for the registry sync test (no DB needed) */
-const { THEME_PRESET_IDS } = await import("../src/me.js");
+const { THEME_PRESET_IDS, sanitizeStudioPrefs } = await import("../src/me.js");
 
 /* ────────────────────────── HTTP surface ────────────────────────── */
 
@@ -304,5 +304,66 @@ describe("dashboard data correctness", () => {
   test("stats require authentication", async () => {
     const r = await api(s.BASE, "/me/stats");
     assert.equal(r.status, 401);
+  });
+});
+
+/* ─────────── Phase 9 (Studio v5): workspace preferences on the account ───────────
+   ui_prefs.studio is validated field by field with the same domains as the
+   frontend (studioPrefs.ts); a partial patch merges over the stored prefs. */
+describe("ui_prefs.studio — TEKA Studio workspace", () => {
+  test("accepts the full workspace object and merges over other prefs", async () => {
+    const ok = await api(s.BASE, "/me", {
+      method: "PATCH", token,
+      body: { ui_prefs: { studio: { device: "tablet", zoom: 1.25, customWidth: 1200, showGrid: false, snap: true, hiddenPanels: ["bottom", "left"] } } },
+    });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.body.ui_prefs.studio, { device: "tablet", zoom: 1.25, customWidth: 1200, showGrid: false, snap: true, hiddenPanels: ["left", "bottom"] });
+    // earlier prefs (density / font_scale / motion) are untouched by a studio-only patch
+    assert.equal(typeof ok.body.ui_prefs.density, "string");
+  });
+
+  test("rejects every out-of-domain value with a precise message", async () => {
+    const bad = await api(s.BASE, "/me", {
+      method: "PATCH", token,
+      body: { ui_prefs: { studio: { device: "watch", zoom: 9, customWidth: 10, showGrid: "yes", hiddenPanels: ["nope"] } } },
+    });
+    assert.equal(bad.status, 422);
+    const msg = bad.body.errors.ui_prefs.join(" | ");
+    assert.match(msg, /studio\.device/);
+    assert.match(msg, /studio\.zoom/);
+    assert.match(msg, /studio\.customWidth/);
+    assert.match(msg, /studio\.showGrid/);
+    assert.match(msg, /studio\.hiddenPanels/);
+  });
+
+  test("rejects unknown keys and non-object values, and writes nothing on failure", async () => {
+    const before = await api(s.BASE, "/auth/me", { token });
+    const badKey = await api(s.BASE, "/me", { method: "PATCH", token, body: { ui_prefs: { studio: { theme: "x" } } } });
+    assert.equal(badKey.status, 422);
+    const notObject = await api(s.BASE, "/me", { method: "PATCH", token, body: { ui_prefs: { studio: "dark" } } });
+    assert.equal(notObject.status, 422);
+    const after = await api(s.BASE, "/auth/me", { token });
+    assert.deepEqual(after.body.user.ui_prefs, before.body.user.ui_prefs);
+  });
+
+  test("the sanitizer is exported for the cross-check and mirrors the frontend domains", async () => {
+    assert.deepEqual(sanitizeStudioPrefs({ device: "custom", zoom: 2, hiddenPanels: ["inspector", "inspector"] }),
+      { clean: { device: "custom", zoom: 2, hiddenPanels: ["inspector"] } });
+    assert.ok(sanitizeStudioPrefs(null).errors.length === 1);
+  });
+
+  test("frontend and server agree on the Studio domains (cross-check)", async () => {
+    const fe = readFileSync(join(root, "..", "frontend", "src", "features", "studio", "studioPrefs.ts"), "utf8");
+    const num = (re) => { const m = fe.match(re); assert.ok(m, `missing ${re}`); return Number(m[1]); };
+    assert.equal(sanitizeStudioPrefs({ zoom: num(/ZOOM_MIN = ([\d.]+);/) }).clean.zoom, num(/ZOOM_MIN = ([\d.]+);/));
+    assert.equal(sanitizeStudioPrefs({ zoom: num(/ZOOM_MAX = ([\d.]+);/) }).clean.zoom, num(/ZOOM_MAX = ([\d.]+);/));
+    assert.equal(sanitizeStudioPrefs({ customWidth: num(/CUSTOM_WIDTH_MIN = (\d+);/) }).clean.customWidth, num(/CUSTOM_WIDTH_MIN = (\d+);/));
+    assert.equal(sanitizeStudioPrefs({ customWidth: num(/CUSTOM_WIDTH_MAX = (\d+);/) }).clean.customWidth, num(/CUSTOM_WIDTH_MAX = (\d+);/));
+    assert.ok(sanitizeStudioPrefs({ zoom: num(/ZOOM_MAX = ([\d.]+);/) + 0.01 }).errors.length === 1);
+    const panels = fe.match(/STUDIO_PANEL_IDS = \[([^\]]+)\]/)[1].match(/"\w+"/g).map((x) => x.replace(/"/g, ""));
+    assert.deepEqual(sanitizeStudioPrefs({ hiddenPanels: panels }).clean.hiddenPanels, panels);
+    const devices = fe.match(/DEVICES: readonly DeviceKind\[\] = \[([^\]]+)\]/)[1].match(/"\w+"/g).map((x) => x.replace(/"/g, ""));
+    assert.deepEqual(sanitizeStudioPrefs({ device: devices[0] }).clean.device, devices[0]);
+    assert.ok(sanitizeStudioPrefs({ device: "phone" }).errors.length === 1);
   });
 });

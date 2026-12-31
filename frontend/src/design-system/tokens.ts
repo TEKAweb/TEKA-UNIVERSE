@@ -146,7 +146,7 @@ export function applyAppearance(opts: { mode?: ThemeMode; presetId?: string | nu
   const storedPrefs = readStoredPrefs();
   const clean = sanitizePrefs({ ...storedPrefs, ...(opts.prefs ?? {}) });
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(clean)); } catch { /* ignore */ }
-  const prefs: Required<UiPrefs> = { ...DEFAULT_UI_PREFS, ...clean };
+  const prefs: Required<Omit<UiPrefs, "studio">> = { ...DEFAULT_UI_PREFS, ...clean };
 
   const v = root.style;
   v.setProperty("--tk-bg", hexToTriplet(preset.bg));

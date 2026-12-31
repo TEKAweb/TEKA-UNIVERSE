@@ -16,6 +16,7 @@ import type {
 import type { Manifest } from "./manifest";
 import type { UiPrefs } from "@/design-system/themes";
 import { createEmptyManifest } from "./manifest";
+import { getLocale } from "@/i18n";
 
 export class ApiError extends Error implements ApiErrorShape {
   status: number;
@@ -89,7 +90,9 @@ export async function probeBackend(): Promise<"live" | "down"> {
 export const api = {
   /* auth */
   async register(name: string, email: string, password: string): Promise<AuthPayload> {
-    const p = await request<AuthPayload>("/auth/register", { method: "POST", body: JSON.stringify({ name, email, password, password_confirmation: password }) });
+    /* the workspace language the user chose (Persian by default) travels with
+       the account from the very first request — no English default to undo */
+    const p = await request<AuthPayload>("/auth/register", { method: "POST", body: JSON.stringify({ name, email, password, password_confirmation: password, locale: getLocale() }) });
     setToken(p.token);
     return p;
   },
@@ -207,7 +210,7 @@ export const api = {
   async createProject(input: { name: string; description?: string; category?: string; manifest?: Manifest }): Promise<ProjectFull> {
     return request<ProjectFull>("/projects", { method: "POST", body: JSON.stringify(input) }, 12000);
   },
-  async updateProject(id: string, patch: Partial<{ name: string; description: string; category: string; status: string; manifest: Manifest }>): Promise<ProjectFull> {
+  async updateProject(id: string, patch: Partial<{ name: string; description: string; category: string; status: string; manifest: Manifest }> & { autosave?: boolean }): Promise<ProjectFull> {
     return request<ProjectFull>(`/projects/${id}`, { method: "PATCH", body: JSON.stringify(patch) }, 12000);
   },
   async deleteProject(id: string): Promise<void> {
@@ -253,8 +256,13 @@ export const api = {
   },
 
   /* AI surface — natural-language edit, design critic, agent, figma import */
-  async aiEdit(projectId: string, instruction: string, pageId?: string | null): Promise<AiEditResult> {
-    return request<AiEditResult>(`/ai/projects/${projectId}/edit`, { method: "POST", body: JSON.stringify({ instruction, page_id: pageId ?? null }) }, 45000);
+  /** Previewed AI edit: the current canvas manifest is sent as the base and the
+   *  proposal comes back unsaved; `rejectAiEdit` refunds a rejected proposal. */
+  async aiEdit(projectId: string, instruction: string, pageId?: string | null, manifest?: Manifest | null): Promise<AiEditResult> {
+    return request<AiEditResult>(`/ai/projects/${projectId}/edit`, { method: "POST", body: JSON.stringify({ instruction, page_id: pageId ?? null, preview: true, manifest }) }, 45000);
+  },
+  async rejectAiEdit(projectId: string, chargeKey: string): Promise<{ refunded: number; balance: number }> {
+    return request(`/ai/projects/${projectId}/edit/reject`, { method: "POST", body: JSON.stringify({ charge_key: chargeKey }) });
   },
   async critic(projectId: string): Promise<CriticReport> {
     return request<CriticReport>(`/ai/projects/${projectId}/critic`, { method: "POST" }, 20000);

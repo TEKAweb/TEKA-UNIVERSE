@@ -118,12 +118,25 @@ test("a bot token is validated and never echoed back", async () => {
 });
 
 test("the token is encrypted at rest", async () => {
-  const db = new DatabaseSync(join(scratch, "teka.db"));
-  const row = db.prepare("SELECT secret FROM contact_channels WHERE id = ?").get(channelId);
-  assert.ok(row?.secret, "a secret is stored");
-  assert.notEqual(row.secret, TOKEN, "the stored value is not the plaintext token");
-  assert.ok(!String(row.secret).includes(TOKEN.slice(0, 12)), "no plaintext fragment leaks");
-  db.close();
+  /* engine-agnostic: read the stored value through the same database the
+     server writes to — the SQLite file directly, or the PostgreSQL schema
+     through the store facade (the server and this test share DATABASE_URL) */
+  let secret;
+  if (/^(postgres|postgresql):\/\//.test(process.env.DATABASE_URL ?? "")) {
+    const { db, closeStore } = await import("../src/db.js");
+    try {
+      secret = (await db.get("SELECT secret FROM contact_channels WHERE id = ?", [channelId]))?.secret;
+    } finally {
+      await closeStore();
+    }
+  } else {
+    const db = new DatabaseSync(join(scratch, "teka.db"));
+    secret = db.prepare("SELECT secret FROM contact_channels WHERE id = ?").get(channelId)?.secret;
+    db.close();
+  }
+  assert.ok(secret, "a secret is stored");
+  assert.notEqual(secret, TOKEN, "the stored value is not the plaintext token");
+  assert.ok(!String(secret).includes(TOKEN.slice(0, 12)), "no plaintext fragment leaks");
 });
 
 test("the public submit endpoint delivers the message to Telegram", async () => {

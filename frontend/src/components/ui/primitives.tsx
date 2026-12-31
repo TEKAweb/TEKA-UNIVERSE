@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { isRtl } from "@/i18n";
 import { useMotion } from "@/design-system/motion";
 
 export function Card({ className, children, ...rest }: { className?: string; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
@@ -123,7 +124,7 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       className={cn("relative h-5.5 w-10 h-[22px] rounded-full transition-colors duration-200", checked ? "bg-violet" : "bg-surface-2 border border-line")}
     >
       <span
-        className={cn("absolute top-[2px] size-[16px] rounded-full bg-white shadow transition-all duration-200 ease-standard", checked ? "left-[20px]" : "left-[3px]")}
+        className={cn("absolute top-[2px] size-[16px] rounded-full bg-white shadow transition-all duration-200 ease-standard", checked ? "start-[20px]" : "start-[3px]")}
       />
     </button>
   );
@@ -139,7 +140,8 @@ export function Slider({ value, min, max, step = 1, onChange, className }: { val
       step={step}
       onChange={(e) => onChange(Number(e.target.value))}
       className={cn("w-full h-1.5 rounded-full appearance-none bg-surface-2 accent-violet cursor-pointer", className)}
-      style={{ background: `linear-gradient(to right, #8657FF ${((value - min) / (max - min)) * 100}%, rgb(var(--tk-surface-2)) ${((value - min) / (max - min)) * 100}%)` }}
+      /* a native range fills from the inline start, so the track gradient must mirror under RTL */
+      style={{ background: `linear-gradient(${isRtl() ? "to left" : "to right"}, #8657FF ${((value - min) / (max - min)) * 100}%, rgb(var(--tk-surface-2)) ${((value - min) / (max - min)) * 100}%)` }}
     />
   );
 }

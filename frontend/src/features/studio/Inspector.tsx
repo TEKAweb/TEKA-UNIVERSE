@@ -11,6 +11,8 @@ import { Badge, Slider } from "@/components/ui/primitives";
 import type { PushLog } from "./shared";
 import { shortId } from "./shared";
 import ThemeSummary from "./ThemeSummary";
+import { useT } from "@/i18n";
+import { StyleControls } from "./StyleControls";
 
 /* ─────────────────────────── small building blocks ─────────────────────────── */
 
@@ -213,6 +215,7 @@ function BlockField({ def, value, onCommit }: { def: FieldDef; value: string; on
 
 /** Creates a Telegram channel without the token ever touching the manifest. */
 function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog }) {
+  const t = useT();
   const [botToken, setBotToken] = useState("");
   const [chatId, setChatId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -238,10 +241,10 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
       useEditor.getState().updateProps(block.id, { channelId: channel.id });
       setChannelId(channel.id);
       setBotToken("");
-      toast("success", "کانال تلگرام وصل شد", "توکن روی سرور رمزنگاری شد و در سایت نمایش داده نمی‌شود.");
+      toast("success", t("studio.tg.connectedToast"), t("studio.tg.connectedToastBody"));
       onLog("telegram channel connected (token encrypted server-side)", "success");
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "اتصال به تلگرام ممکن نشد.";
+      const message = e instanceof ApiError ? e.message : t("studio.tg.connectFailed");
       setError(message);
       onLog(`telegram channel failed — ${message}`, "error");
     } finally {
@@ -252,15 +255,15 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
   return (
     <div className="rounded-xl border border-line bg-surface-2/40 p-3 space-y-2">
       <p className="flex items-center gap-1.5 text-2xs font-semibold text-ink">
-        <KeyRound className="size-3.5 text-violet-soft" /> کانال تلگرام
+        <KeyRound className="size-3.5 text-violet-soft" /> {t("studio.tg.title")}
       </p>
       {channelId ? (
         <p className="text-2xs leading-relaxed text-success">
-          این فرم به یک کانال تلگرام وصل است. توکن روی سرور رمزنگاری شده و هرگز در کد سایت قرار نمی‌گیرد.
+          {t("studio.tg.connected")}
         </p>
       ) : (
         <p className="text-2xs leading-relaxed text-ink-muted">
-          توکن ربات را از BotFather بگیرید و اینجا بچسبانید. پیام‌های فرم به همین چت ارسال می‌شود.
+          {t("studio.tg.hint")}
         </p>
       )}
       <Input
@@ -269,7 +272,7 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
         placeholder="123456789:AAH…"
         dir="ltr"
         className="h-8 text-xs"
-        aria-label="Bot token"
+        aria-label={t("studio.tg.botToken")}
         autoComplete="off"
       />
       <Input
@@ -278,12 +281,12 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
         placeholder="@channel یا -100123456789"
         dir="ltr"
         className="h-8 text-xs"
-        aria-label="Chat id"
+        aria-label={t("studio.tg.chatId")}
       />
       {error ? <p className="text-2xs text-danger">{error}</p> : null}
       <div className="flex gap-2">
         <Button size="sm" className="flex-1" loading={busy} onClick={() => void save()}>
-          ذخیره امن
+          {t("studio.tg.save")}
         </Button>
         {channelId ? (
           <Button
@@ -296,7 +299,7 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
               onLog("telegram channel disconnected", "warn");
             }}
           >
-            قطع اتصال
+            {t("studio.tg.disconnect")}
           </Button>
         ) : null}
       </div>
@@ -326,6 +329,7 @@ const ITEM_FIELDS: { key: keyof BlockItem; label: string }[] = [
 /* ─────────────────────────── inspector ─────────────────────────── */
 
 export default function Inspector({ onLog }: { onLog: PushLog }) {
+  const t = useT();
   const manifest = useEditor((s) => s.manifest);
   const selectedId = useEditor((s) => s.selectedId);
   const block = selectedBlock(manifest, selectedId);
@@ -358,9 +362,9 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
   if (!block) {
     return (
       <aside className="tk-chrome h-full w-full overflow-y-auto border-s border-line">
-        <Section title="Theme">
+        <Section title={t("studio.section.theme")}>
           <ThemeSummary theme={manifest.theme} manifest={manifest} />
-          <p className="text-2xs leading-relaxed text-ink-muted">Select a block on the canvas to edit its content, spacing and motion.</p>
+          <p className="text-2xs leading-relaxed text-ink-muted">{t("studio.selectBlockHint")}</p>
         </Section>
       </aside>
     );
@@ -402,19 +406,19 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
           <p className="truncate font-mono text-2xs text-ink-muted">{shortId(block.id)}</p>
         </div>
         <div className="flex items-center gap-0.5">
-          <Button variant="ghost" size="icon" className="size-7" disabled={index <= 0} aria-label="Move up"
+          <Button variant="ghost" size="icon" className="size-7" disabled={index <= 0} aria-label={t("studio.moveUp")}
             onClick={() => { store.nudgeBlock(block.id, -1); onLog(`move ${block.type} up`); }}>
             <ChevronUp className="size-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="size-7" disabled={index < 0} aria-label="Move down"
+          <Button variant="ghost" size="icon" className="size-7" disabled={index < 0} aria-label={t("studio.moveDown")}
             onClick={() => { store.nudgeBlock(block.id, 1); onLog(`move ${block.type} down`); }}>
             <ChevronDown className="size-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="size-7" aria-label="Duplicate block"
+          <Button variant="ghost" size="icon" className="size-7" aria-label={t("studio.duplicateBlock")}
             onClick={() => { store.duplicateBlock(block.id); toast("success", "Block duplicated"); onLog(`duplicate ${block.type}`, "success"); }}>
             <Copy className="size-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="size-7" aria-label="Delete block"
+          <Button variant="ghost" size="icon" className="size-7" aria-label={t("studio.deleteBlock")}
             onClick={() => { store.removeBlock(block.id); toast("info", "Block removed", "Undo with Ctrl+Z."); onLog(`delete ${block.type}`, "warn"); }}>
             <Trash2 className="size-3.5" />
           </Button>
@@ -422,7 +426,7 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
       </div>
 
       {/* content */}
-      <Section title="Content">
+      <Section title={t("studio.section.content")}>
         {BLOCK_FIELDS[block.type] ? (
           <>
             {BLOCK_FIELDS[block.type]!.map((def) => (
@@ -445,13 +449,13 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
         {TEXT_FIELDS.filter((f) => typeof block.props[f.field] === "string").map((f) => (
           <TextField
             key={f.field}
-            label={f.label}
+            label={t(`studio.field.${f.field}` as "studio.field.title")}
             value={String(block.props[f.field] ?? "")}
             onCommit={(v) => store.updateProps(block.id, { [f.field]: v })}
           />
         ))}
         {TEXT_FIELDS.every((f) => typeof block.props[f.field] !== "string") ? (
-          <p className="text-2xs text-ink-muted">This block has no plain-text props — its content lives in items or links.</p>
+          <p className="text-2xs text-ink-muted">{t("studio.noTextProps")}</p>
         ) : null}
           </>
         )}
@@ -459,7 +463,7 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
         {Array.isArray(block.props.items) ? (
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between">
-              <span className="text-2xs text-ink-muted">Items ({items.length}/8)</span>
+              <span className="text-2xs text-ink-muted">{t("studio.itemsCount", { count: items.length, max: 8 })}</span>
               <Button
                 variant="ghost"
                 size="sm"
@@ -495,8 +499,8 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
                   <InlineInput
                     key={f.key}
                     value={String(item[f.key] ?? "")}
-                    placeholder={f.label}
-                    ariaLabel={`Item ${i + 1} ${f.label}`}
+                    placeholder={t(`studio.field.${f.key}` as "studio.field.title")}
+                    ariaLabel={`${t("studio.itemsCount", { count: i + 1, max: items.length })} — ${t(`studio.field.${f.key}` as "studio.field.title")}`}
                     onCommit={(v) => setItems(items.map((it, n) => (n === i ? { ...it, [f.key]: v } : it)))}
                   />
                 ))}
@@ -507,54 +511,19 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
       </Section>
 
       {/* styles */}
-      <Section title="Styles">
-        <SliderRow
-          label="Padding Y" value={paddingY} min={0} max={160} step={8} suffix="px"
-          onChange={(v) => {
-            setPadDraft(v);
-            commitSlow(() => useEditor.getState().updateStyles(block.id, { paddingY: v }));
-          }}
-        />
-        {hasMaxWidth ? (
-          <div className="flex items-end gap-1.5">
-            <div className="flex-1">
-              <SliderRow
-                label="Max width" value={maxWidth} min={640} max={1280} step={40} suffix="px"
-                onChange={(v) => {
-                  setMaxDraft(v);
-                  commitSlow(() => useEditor.getState().updateStyles(block.id, { maxWidth: v }));
-                }}
-              />
-            </div>
-            <Button variant="ghost" size="icon" className="size-7" aria-label="Remove max width"
-              onClick={() => { setMaxDraft(null); store.updateStyles(block.id, { maxWidth: undefined }); onLog(`remove max width on ${block.type}`); }}>
-              <X className="size-3" />
-            </Button>
-          </div>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 px-1.5"
-            icon={<Plus className="size-3" />}
-            onClick={() => { store.updateStyles(block.id, { maxWidth: 1120 }); onLog(`add max width on ${block.type}`); }}
-          >
-            Add max width
-          </Button>
-        )}
-      </Section>
+      <StyleControls block={block} onLog={onLog} />
 
       {/* motion */}
-      <Section title="Motion">
+      <Section title={t("studio.section.motion")}>
         <div>
-          <Label>Preset</Label>
+          <Label>{t("studio.preset")}</Label>
           <select
             value={block.animation ?? ""}
             onChange={(e) => onPresetChange(e.target.value)}
             className="flex h-8 w-full cursor-pointer appearance-none rounded-lg border border-line bg-bg-2 px-2.5 text-xs text-ink focus:border-violet/60 focus:outline-none"
-            aria-label="Motion preset"
+            aria-label={t("studio.motionPreset")}
           >
-            <option value="">None</option>
+            <option value="">{t("studio.none")}</option>
             {MOTION_PRESETS.map((p) => (
               <option key={p.key} value={p.key}>{p.label}</option>
             ))}
@@ -563,23 +532,23 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
         {preset ? (
           <>
             <SliderRow
-              label="Duration" value={Number(anim.duration ?? 700)} min={300} max={2000} step={50} suffix="ms"
+              label={t("studio.duration")} value={Number(anim.duration ?? 700)} min={300} max={2000} step={50} suffix="ms"
               onChange={(v) => commitAnim({ ...anim, duration: v })}
             />
             <SliderRow
-              label="Delay" value={Number(anim.delay ?? 0)} min={0} max={1000} step={25} suffix="ms"
+              label={t("studio.delay")} value={Number(anim.delay ?? 0)} min={0} max={1000} step={25} suffix="ms"
               onChange={(v) => commitAnim({ ...anim, delay: v })}
             />
             <SliderRow
-              label="Stagger" value={Number(anim.stagger ?? 0)} min={0} max={300} step={5} suffix="ms"
+              label={t("studio.stagger")} value={Number(anim.stagger ?? 0)} min={0} max={300} step={5} suffix="ms"
               onChange={(v) => commitAnim({ ...anim, stagger: v })}
             />
             <p className="text-2xs leading-relaxed text-ink-muted">
-              Parameters are stored on the block (_anim). Replay from the top bar Play button.
+              {t("studio.animNote")}
             </p>
           </>
         ) : (
-          <p className="text-2xs text-ink-muted">No motion assigned. Pick a preset from Motion Lab or the list above.</p>
+          <p className="text-2xs text-ink-muted">{t("studio.noMotion")}</p>
         )}
       </Section>
     </aside>

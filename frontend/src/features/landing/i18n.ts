@@ -172,6 +172,12 @@ export const dict: Record<Lang, Record<string, string>> = {
     "auth.github": "Continue with GitHub",
     "auth.or": "or continue with email",
     "auth.githubNote": "One click sign-in — and your star is verified by GitHub itself.",
+    "auth.subtitleIn": "Sign in to continue where you left off.",
+    "auth.subtitleUp": "Create an account in seconds and start building.",
+    "auth.showPassword": "Show password",
+    "auth.offlineBadge": "offline",
+    "auth.offlineTitle": "The API server is unreachable",
+    "auth.offlineBody": "Sign-in is disabled until the backend answers. There is no demo data — everything in TEKA UNIVERSE is served live.",
   },
 
   fa: {
@@ -339,6 +345,12 @@ export const dict: Record<Lang, Record<string, string>> = {
     "auth.github": "ادامه با گیت‌هاب",
     "auth.or": "یا ادامه با ایمیل",
     "auth.githubNote": "ورود با یک کلیک — و تأیید ستاره به‌دست خود گیت‌هاب.",
+    "auth.subtitleIn": "برای ادامه، وارد حساب خود شوید.",
+    "auth.subtitleUp": "در چند ثانیه حساب بسازید و شروع کنید.",
+    "auth.showPassword": "نمایش رمز",
+    "auth.offlineBadge": "آفلاین",
+    "auth.offlineTitle": "سرور در دسترس نیست",
+    "auth.offlineBody": "تا زمانی که سرور پاسخ ندهد، ورود غیرفعال است. هیچ داده‌ی نمایشی وجود ندارد — همه‌چیز در TEKA UNIVERSE به‌صورت زنده ارائه می‌شود.",
   },
 };
 

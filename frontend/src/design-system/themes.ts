@@ -384,13 +384,25 @@ export function hexToTriplet(hex: string): string {
 export type Density = "compact" | "comfortable" | "spacious";
 export type MotionLevel = "vivid" | "standard" | "calm" | "minimal";
 
+/** Studio workspace preferences mirrored to the account (validated on the server too). */
+export interface StudioPrefsPayload {
+  device?: string;
+  zoom?: number;
+  customWidth?: number;
+  showGrid?: boolean;
+  snap?: boolean;
+  hiddenPanels?: string[];
+}
+
 export interface UiPrefs {
   density?: Density;
   font_scale?: number;
   motion?: MotionLevel;
+  /** TEKA Studio workspace — applied by the Studio, ignored by the shell. */
+  studio?: StudioPrefsPayload;
 }
 
-export const DEFAULT_UI_PREFS: Required<UiPrefs> = {
+export const DEFAULT_UI_PREFS: Required<Omit<UiPrefs, "studio">> = {
   density: "comfortable",
   font_scale: 1,
   motion: "standard",

@@ -311,15 +311,25 @@ export async function isStarLocked(userId) {
   return sub?.status === "pending_star";
 }
 
+/** The ledger row a given idempotency key already produced, if any. Must be
+ *  called AFTER the wallet row lock: on PostgreSQL two retries with the same
+ *  key serialize on that lock, so the second one sees the first one's row. */
+async function priorLedgerBalance(userId, idempotencyKey) {
+  if (!idempotencyKey) return null;
+  const prior = await get(
+    "SELECT balance_after FROM credit_transactions WHERE idempotency_key = ? AND user_id = ?",
+    [idempotencyKey, userId],
+  );
+  return prior ? Number(prior.balance_after) : null;
+}
+
 /** Grants credits with a ledger row — exactly once per idempotency key. */
 export async function grantCredits(userId, amount, reason, meta = null, { idempotencyKey = null } = {}) {
   return withTransaction(async () => {
-    if (idempotencyKey) {
-      const prior = await get("SELECT balance_after FROM credit_transactions WHERE idempotency_key = ?", [idempotencyKey]);
-      if (prior) return { balance: prior.balance_after, already_applied: true };
-    }
     /* PostgreSQL: lock the wallet row against concurrent spends */
     const w = await get(`SELECT * FROM wallets WHERE user_id = ?${IS_PG ? " FOR UPDATE" : ""}`, [userId]);
+    const prior = await priorLedgerBalance(userId, idempotencyKey);
+    if (prior !== null) return { balance: prior, already_applied: true };
     if (!w) throw new Error(`wallet missing for user ${userId}`);
     const balance = Number(w.balance) + amount;
     await run("UPDATE wallets SET balance = ?, updated_at = ? WHERE user_id = ?", [balance, nowIso(), userId]);
@@ -336,11 +346,11 @@ export async function grantCredits(userId, amount, reason, meta = null, { idempo
  *  idempotencyKey — a retried charge returns the original balance. */
 export async function chargeCredits(userId, amount, reason, meta = null, { idempotencyKey = null } = {}) {
   return withTransaction(async () => {
-    if (idempotencyKey) {
-      const prior = await get("SELECT balance_after FROM credit_transactions WHERE idempotency_key = ?", [idempotencyKey]);
-      if (prior) return prior.balance_after;
-    }
+    /* PostgreSQL: lock the wallet row first, so concurrent retries with the
+       same key wait for each other and never race into the unique index */
     const w = await get(`SELECT * FROM wallets WHERE user_id = ?${IS_PG ? " FOR UPDATE" : ""}`, [userId]);
+    const prior = await priorLedgerBalance(userId, idempotencyKey);
+    if (prior !== null) return prior;
     if (!w || Number(w.balance) < amount) return null;
     const balance = Number(w.balance) - amount;
     await run("UPDATE wallets SET balance = ?, updated_at = ? WHERE user_id = ?", [balance, nowIso(), userId]);

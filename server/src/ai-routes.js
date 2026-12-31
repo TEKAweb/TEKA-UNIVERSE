@@ -43,13 +43,25 @@ export function aiRoutes() {
     if (Buffer.byteLength(instruction, "utf8") > 4096) {
       return res.status(422).json({ message: "Instruction is too long — 4 KB maximum.", code: "validation_failed" });
     }
-    const manifest = JSON.parse(row.manifest);
+    /* The canvas is the source of truth: the client sends its current (possibly
+       unsaved) manifest and the AI edits THAT; the stored copy is only the
+       fallback for clients that do not send one. */
+    const stored = JSON.parse(row.manifest);
+    const clientManifest = req.body?.manifest;
+    const manifest = clientManifest && typeof clientManifest === "object" && validateManifest(clientManifest).length === 0
+      ? JSON.parse(JSON.stringify(clientManifest))
+      : stored;
     if (!manifest.pages?.length) {
       return res.status(422).json({ message: "The project has no pages to edit yet.", code: "empty_project" });
     }
+    /* preview=true: run the edit, validate it, and return the proposed manifest
+       WITHOUT saving anything — the user accepts (canvas commit → autosave) or
+       rejects (POST /edit/reject refunds the charge exactly once) */
+    const previewOnly = req.body?.preview === true;
 
     const cost = CREDIT_COSTS.ai_redesign;
-    const balance = await chargeCredits(req.user.id, cost, "ai_edit_charge", { project: row.id });
+    const chargeKey = `ai-edit:${req.user.id}:${newId("k")}`;
+    const balance = await chargeCredits(req.user.id, cost, "ai_edit_charge", { project: row.id, preview: previewOnly }, { idempotencyKey: chargeKey });
     if (balance === null) {
       return res.status(402).json({
         message: `Not enough credits: an AI edit costs ${cost}.`,
@@ -68,6 +80,12 @@ export function aiRoutes() {
         await grantCredits(req.user.id, cost, "ai_edit_refund", { project: row.id, reason: "invalid_result" });
         return res.status(500).json({ message: "The edit failed validation and was rolled back — credits refunded.", code: "edit_invalid" });
       }
+      if (previewOnly) {
+        return res.json({
+          manifest: result.manifest, driver: result.driver, applied: result.applied, skipped: result.skipped,
+          credits_spent: cost, preview: true, charge_key: chargeKey,
+        });
+      }
       const version = await saveManifestVersion(row, result.manifest, `AI edit: ${instruction.slice(0, 60)}`, req.user.id);
       await pushActivity(req.user.id, "ai.edit", "project", row.id, { version, driver: result.driver, applied: result.applied });
       res.json({
@@ -85,6 +103,19 @@ export function aiRoutes() {
   }));
 
   /* ── Design Intelligence: critic ── */
+  /* Rejecting a previewed edit refunds its charge — idempotent per charge key,
+     and only for charges that belong to the calling user. */
+  r.post("/projects/:id/edit/reject", rateLimit("generation"), ah(async (req, res) => {
+    const row = await findOwned(req, res);
+    if (!row) return;
+    const key = typeof req.body?.charge_key === "string" ? req.body.charge_key : "";
+    if (!key.startsWith(`ai-edit:${req.user.id}:`)) {
+      return res.status(422).json({ message: "Unknown preview charge.", code: "validation_failed" });
+    }
+    const refund = await grantCredits(req.user.id, CREDIT_COSTS.ai_redesign, "ai_edit_refund", { project: row.id, reason: "rejected" }, { idempotencyKey: `refund:${key}` });
+    res.json({ refunded: refund.already_applied ? 0 : CREDIT_COSTS.ai_redesign, balance: refund.balance });
+  }));
+
   r.post("/projects/:id/critic", rateLimit(), ah(async (req, res) => {
     const row = await findOwned(req, res);
     if (!row) return;

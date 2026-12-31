@@ -15,6 +15,49 @@ const DENSITIES = ["compact", "comfortable", "spacious"];
 const MOTION_LEVELS = ["vivid", "standard", "calm", "minimal"];
 const FONT_SCALE_MIN = 0.85;
 const FONT_SCALE_MAX = 1.35;
+/* TEKA Studio workspace (ui_prefs.studio) — mirrors frontend/src/features/studio/studioPrefs.ts;
+   a test cross-checks the domains (test/studio-prefs.test.mjs). */
+const STUDIO_DEVICES = ["desktop", "laptop", "tablet", "mobile", "custom"];
+const STUDIO_PANELS = ["left", "inspector", "bottom"];
+const STUDIO_ZOOM_MIN = 0.25;
+const STUDIO_ZOOM_MAX = 2;
+const STUDIO_CUSTOM_WIDTH_MIN = 320;
+const STUDIO_CUSTOM_WIDTH_MAX = 1920;
+
+/** Validates the Studio workspace object; returns `{ clean }` or `{ errors }`. */
+export function sanitizeStudioPrefs(src) {
+  const errors = [];
+  const clean = {};
+  if (!src || typeof src !== "object" || Array.isArray(src)) return { errors: ["studio must be an object"] };
+  const unknown = Object.keys(src).filter((k) => !["device", "zoom", "customWidth", "showGrid", "snap", "hiddenPanels"].includes(k));
+  if (unknown.length) errors.push(`studio unknown keys: ${unknown.join(", ")}`);
+  if (src.device !== undefined) {
+    if (STUDIO_DEVICES.includes(src.device)) clean.device = src.device;
+    else errors.push("studio.device must be desktop, laptop, tablet, mobile or custom");
+  }
+  if (src.zoom !== undefined) {
+    const z = Number(src.zoom);
+    if (Number.isFinite(z) && z >= STUDIO_ZOOM_MIN && z <= STUDIO_ZOOM_MAX) clean.zoom = Math.round(z * 100) / 100;
+    else errors.push(`studio.zoom must be a number between ${STUDIO_ZOOM_MIN} and ${STUDIO_ZOOM_MAX}`);
+  }
+  if (src.customWidth !== undefined) {
+    const w = Number(src.customWidth);
+    if (Number.isFinite(w) && w >= STUDIO_CUSTOM_WIDTH_MIN && w <= STUDIO_CUSTOM_WIDTH_MAX) clean.customWidth = Math.round(w);
+    else errors.push(`studio.customWidth must be a number between ${STUDIO_CUSTOM_WIDTH_MIN} and ${STUDIO_CUSTOM_WIDTH_MAX}`);
+  }
+  for (const key of ["showGrid", "snap"]) {
+    if (src[key] !== undefined) {
+      if (typeof src[key] === "boolean") clean[key] = src[key];
+      else errors.push(`studio.${key} must be a boolean`);
+    }
+  }
+  if (src.hiddenPanels !== undefined) {
+    if (Array.isArray(src.hiddenPanels) && src.hiddenPanels.every((id) => STUDIO_PANELS.includes(id))) {
+      clean.hiddenPanels = STUDIO_PANELS.filter((id) => src.hiddenPanels.includes(id));
+    } else errors.push(`studio.hiddenPanels must be an array of ${STUDIO_PANELS.join(", ")}`);
+  }
+  return errors.length ? { errors } : { clean };
+}
 
 /** The Personalization Studio preset registry — mirrored 1:1 from the
  *  frontend registry (frontend/src/design-system/themes.ts, 32 presets).
@@ -79,7 +122,7 @@ export function meRoutes() {
         const src = body.ui_prefs;
         const clean = {};
         const prefErrors = [];
-        const unknown = Object.keys(src).filter((k) => !["density", "font_scale", "motion"].includes(k));
+        const unknown = Object.keys(src).filter((k) => !["density", "font_scale", "motion", "studio"].includes(k));
         if (unknown.length) prefErrors.push(`unknown keys: ${unknown.join(", ")}`);
         /* every present field is validated independently — one bad value
            never masks the errors of the others, and nothing is written when
@@ -100,6 +143,11 @@ export function meRoutes() {
           if (MOTION_LEVELS.includes(src.motion)) clean.motion = src.motion;
           else prefErrors.push("motion must be vivid, standard, calm or minimal");
         }
+        if (src.studio !== undefined) {
+          const studio = sanitizeStudioPrefs(src.studio);
+          if (studio.errors) prefErrors.push(...studio.errors);
+          else clean.studio = studio.clean;
+        }
         if (prefErrors.length) {
           errors.ui_prefs = prefErrors;
         } else {
@@ -110,7 +158,7 @@ export function meRoutes() {
           patch.ui_prefs = JSON.stringify({ ...current, ...clean });
         }
       } else {
-        errors.ui_prefs = ["must be an object with density, font_scale and/or motion"];
+        errors.ui_prefs = ["must be an object with density, font_scale, motion and/or studio"];
       }
     }
     if (Object.keys(errors).length) {

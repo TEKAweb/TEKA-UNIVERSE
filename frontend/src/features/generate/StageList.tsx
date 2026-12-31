@@ -1,6 +1,7 @@
 import { Check, Circle, XCircle } from "lucide-react";
 import { Spinner } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
+import { useT, formatNumber } from "@/i18n";
 import { stageLabel, type StageUi } from "./pipeline";
 
 interface Props {
@@ -8,6 +9,7 @@ interface Props {
 }
 
 export function StageList({ stages }: Props) {
+  const t = useT();
   return (
     <div className="space-y-1.5">
       {stages.map((stage) => (
@@ -31,10 +33,10 @@ export function StageList({ stages }: Props) {
             )}
           </span>
           <span className={cn("min-w-0 flex-1 truncate text-sm", stage.status === "pending" && "text-ink-muted")}>
-            {stageLabel(stage.key)}
+            {stageLabel(stage.key, t)}
           </span>
           {stage.status === "done" && stage.ms !== null && stage.ms > 0 ? (
-            <span className="shrink-0 font-mono text-2xs text-ink-muted">{stage.ms} ms</span>
+            <span className="shrink-0 font-mono text-2xs text-ink-muted">{formatNumber(stage.ms)} ms</span>
           ) : null}
         </div>
       ))}

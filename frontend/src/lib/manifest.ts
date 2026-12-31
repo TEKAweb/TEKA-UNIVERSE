@@ -70,11 +70,32 @@ export interface PricingTier {
   cta?: string;
 }
 
+/** Breakpoints with their own style overrides. Desktop is the base style; a
+ *  narrower breakpoint only overrides what was explicitly set for it, so a
+ *  mobile edit can never overwrite the desktop styling. */
+export const BREAKPOINTS = ["tablet", "mobile"] as const;
+export type Breakpoint = (typeof BREAKPOINTS)[number];
+/** Upper bounds (max-width media queries) matching the viewport presets. */
+export const BREAKPOINT_MAX_WIDTH: Record<Breakpoint, number> = { tablet: 1023, mobile: 767 };
+
+/** Every property here is rendered by manifestToHtml (CSS custom properties
+ *  on the block wrapper) — nothing in this list is a display-only control. */
 export interface BlockStyles {
   paddingY?: number;
+  paddingX?: number;
   maxWidth?: number;
+  minHeight?: number;
+  marginTop?: number;
+  marginBottom?: number;
+  opacity?: number; // 0–1
+  radius?: number; // px
+  border?: string; // CSS border shorthand, e.g. "1px solid #333"
+  shadow?: string; // CSS box-shadow value, e.g. "0 8px 24px rgba(0,0,0,.25)"
+  background?: string; // color, gradient or url(...)
+  textColor?: string;
   align?: "start" | "center" | "end";
-  background?: string;
+  textAlign?: "start" | "center" | "end";
+  fontSize?: number; // percentage scale of the block text, 50–200
   [key: string]: number | string | undefined;
 }
 
@@ -84,6 +105,16 @@ export interface Block {
   props: BlockProps;
   styles: BlockStyles;
   animation?: string; // Motion Lab preset key
+  /** Author-facing layer name (defaults to the block type label). */
+  name?: string;
+  /** Hidden blocks are not rendered on canvas or in the published site. */
+  hidden?: boolean;
+  /** Locked blocks cannot be selected, moved or deleted on the canvas. */
+  locked?: boolean;
+  /** Per-breakpoint style overrides (desktop stays the base). */
+  responsive?: Partial<Record<Breakpoint, BlockStyles>>;
+  /** Responsive visibility: the block is not rendered at these breakpoints. */
+  hiddenOn?: Breakpoint[];
 }
 
 export interface Theme {

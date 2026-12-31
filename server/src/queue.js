@@ -319,26 +319,37 @@ async function drain() {
 
 /* ── lifecycle ──────────────────────────────────────────────────────────── */
 
+/** drain() that can never become an unhandled rejection: a database that is
+ *  briefly unreachable must degrade to a logged error and a retry on the next
+ *  poll — never crash the process (Node's default for unhandled rejections). */
+async function drainSafely() {
+  try {
+    await drain();
+  } catch (err) {
+    console.error("[teka-queue] drain error:", err?.message ?? err);
+  }
+}
+
 /** Starts the background worker + reaper (idempotent). */
 export function startQueueWorker() {
   if (timer) return;
-  timer = setInterval(() => { void drain(); }, POLL_MS);
+  timer = setInterval(() => { void drainSafely(); }, POLL_MS);
   timer.unref();
   reaperTimer = setInterval(() => {
     reapExpiredLeases().catch((err) => console.error("[teka-queue] reaper error:", err?.message ?? err));
   }, 30_000);
   reaperTimer.unref();
-  void drain();
+  void drainSafely();
 }
 
 /** Nudges the worker after a run row is committed. Resolves immediately. */
 export function enqueueGeneration() {
-  void drain();
+  void drainSafely();
 }
 
 /** Cheap resume hook for serverless instances: drains any queued work. */
 export function pokeQueue() {
-  void drain();
+  void drainSafely();
 }
 
 /** Queue health — real numbers for /health/ready and the admin panel. */

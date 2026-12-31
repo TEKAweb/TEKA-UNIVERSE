@@ -1,5 +1,6 @@
 import type { DeviceKind } from "@/stores/editor";
 import { ApiError } from "@/lib/api";
+import { localizedError, t } from "@/i18n";
 
 /** Severity of a console line in the bottom panel. */
 export type LogKind = "info" | "success" | "warn" | "error";
@@ -21,15 +22,15 @@ export function makeLog(text: string, kind: LogKind = "info"): StudioLogEntry {
   return { id: logSeq, at, text, kind };
 }
 
-/** Human-readable message from an unknown API failure (live ApiError). */
+/** Human-readable, localized message from an unknown API failure (live ApiError). */
 export function errText(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
+  if (err instanceof ApiError) return localizedError(err);
   if (err instanceof Error) return err.message;
-  return typeof err === "string" ? err : "Unexpected error";
+  return typeof err === "string" ? err : t("errors.server_error");
 }
 
 /** Frame widths per device preset (desktop is additionally capped by the canvas container). */
-export const DEVICE_WIDTH: Record<DeviceKind, number> = { desktop: 1280, tablet: 768, mobile: 390 };
+export { DEVICE_WIDTH, CUSTOM_WIDTH_MIN, CUSTOM_WIDTH_MAX } from "@/stores/editor";
 
 export const ZOOM_STEPS = [0.5, 0.6, 0.75, 0.9, 1, 1.25] as const;
 

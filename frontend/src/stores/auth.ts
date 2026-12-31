@@ -2,11 +2,21 @@ import { create } from "zustand";
 import { api, ApiError, setToken } from "@/lib/api";
 import type { MePayload, User } from "@/lib/types";
 import { applyAppearance } from "@/design-system/tokens";
+import { setLocale } from "@/i18n";
+import { applyRemoteStudioPrefs } from "@/features/studio/studioPrefs";
+import { useEditor } from "@/stores/editor";
 
 /** Applies the user's saved appearance (mode + color preset + ui prefs) so a
  *  signed-in workspace looks exactly like the user left it on any device. */
 function applyFromProfile(user: User): void {
   applyAppearance({ mode: user.theme, presetId: user.theme_preset, prefs: user.ui_prefs ?? {} });
+  /* the account language is authoritative once signed in: the whole product
+     (chrome, direction, validation messages) follows the saved locale */
+  if (user.locale === "fa" || user.locale === "en") setLocale(user.locale);
+  /* the Studio workspace saved on the account wins over this browser's copy */
+  if (user.ui_prefs?.studio) {
+    useEditor.getState().applyStudioPrefs(applyRemoteStudioPrefs(user.ui_prefs.studio));
+  }
 }
 
 interface AuthState {
@@ -102,6 +112,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     try {
       const me = await api.me();
       set({ user: me.user, wallet: me.wallet, subscription: me.subscription });
+      applyFromProfile(me.user);
     } catch { /* keep current state */ }
   },
 

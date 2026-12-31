@@ -4,13 +4,16 @@
  * export (static) and the code view (round-trips via data-teka-id markers).
  */
 
-import type { Block, Manifest, Page, Theme } from "./manifest";
+import { BREAKPOINTS, BREAKPOINT_MAX_WIDTH } from "./manifest";
+import type { Block, BlockStyles, Manifest, Page, Theme } from "./manifest";
 
 export type RenderMode = "interactive" | "static";
 
 export interface RenderOptions {
   mode?: RenderMode;
   selectedId?: string | null;
+  /** Every selected block id (multi-select); selectedId is the primary one. */
+  selectedIds?: string[];
   showSelection?: boolean;
   /** URL base prepended to internal page links ("/about" → "<linkBase>/about")
    *  so multi-page sites stay navigable from preview/published URLs. */
@@ -108,7 +111,7 @@ h1,h2,h3,.tk-display{font-family:'${theme.fonts.display}',system-ui,sans-serif;l
 a{color:inherit;text-decoration:none}
 img{max-width:100%;display:block}
 .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
-.tk-section{padding:var(--py,72px) 0}
+.tk-section{padding:var(--py,72px) var(--px,0px)}
 .tk-eyebrow{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:14px}
 .tk-h1{font-size:clamp(38px,6vw,68px);font-weight:700}
 .tk-h2{font-size:clamp(26px,3.6vw,40px);font-weight:700}
@@ -130,7 +133,7 @@ img{max-width:100%;display:block}
   .tk-h1{font-size:clamp(30px,8.4vw,44px)}
   .tk-h2{font-size:clamp(22px,6.4vw,32px)}
   .wrap{padding:0 18px}
-  .tk-section{padding:var(--py,72px) 0}
+  .tk-section{padding:var(--py,72px) var(--px,0px)}
 }
 .tk-muted{color:var(--muted)}
 [data-teka-anim]{opacity:0}
@@ -195,12 +198,19 @@ function contactFormScript(): string {
 function interactiveCss(): string {
   return `
 [data-teka-id]{cursor:default}
+[data-teka-locked="1"]{cursor:lock}
 .tk-canvas-hover{outline:1.5px solid var(--accent2);outline-offset:-1px}
 .tk-canvas-selected{outline:2px solid var(--accent);outline-offset:-2px}
 .tk-canvas-selected::before{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--accent) 6%,transparent);pointer-events:none}
 .tk-canvas-selected .tk-block-label{opacity:1}
+.tk-block-hidden{outline:1.5px dashed color-mix(in srgb,var(--muted) 60%,transparent);outline-offset:-2px;background:color-mix(in srgb,var(--muted) 6%,transparent)!important;min-height:44px}
 .tk-drag-over-top{box-shadow:inset 0 3px 0 0 var(--accent2)}
 .tk-drag-over-bottom{box-shadow:inset 0 -3px 0 0 var(--accent2)}
+.tk-handle{position:absolute;z-index:5;width:12px;height:12px;background:#fff;border:1.5px solid var(--accent);border-radius:2px;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.tk-handle-e{top:50%;right:-6px;margin-top:-6px;cursor:ew-resize}
+.tk-handle-s{bottom:-6px;left:50%;margin-left:-6px;cursor:ns-resize}
+body.tk-tool-hand [data-teka-id]{cursor:grab!important}
+body.tk-tool-hand .tk-canvas-hover,body.tk-tool-hand .tk-handle{display:none!important}
 `;
 }
 
@@ -209,44 +219,79 @@ function interactiveCss(): string {
 function bridgeScript(): string {
   return `<script>
 (function(){
-  var SELECTED=null;
+  var SELECTED=null,IDS=[];
   function post(m){parent.postMessage(Object.assign({source:'teka-canvas'},m),'*')}
+  function el(id){return document.querySelector('[data-teka-id="'+id+'"]')}
   function labelFor(el){var id=el.getAttribute('data-teka-id');var l=el.querySelector('.tk-block-label');if(!l){l=document.createElement('div');l.className='tk-block-label';l.textContent=id;el.appendChild(l)}l.textContent=id}
+  function clearHandles(el){Array.prototype.forEach.call(el.querySelectorAll('.tk-handle'),function(h){h.remove()})}
+  function addHandles(el){
+    clearHandles(el);
+    var e=document.createElement('div');e.className='tk-handle tk-handle-e';el.appendChild(e);
+    var sh=document.createElement('div');sh.className='tk-handle tk-handle-s';el.appendChild(sh);
+    function start(ev,prop){
+      ev.preventDefault();ev.stopPropagation();
+      var r=el.getBoundingClientRect();var sx=ev.clientX,sy=ev.clientY;
+      var w0=r.width,py0=parseFloat(getComputedStyle(el).getPropertyValue('--py'))||72;
+      var last=null;
+      function move(mv){
+        var v;
+        if(prop==='maxWidth'){v=Math.round((w0+(mv.clientX-sx))/8)*8;v=Math.max(240,Math.min(1600,v))}
+        else{v=Math.round((py0+(mv.clientY-sy))/8)*8;v=Math.max(0,Math.min(400,v))}
+        if(v!==last){last=v;post({type:'resize',id:el.getAttribute('data-teka-id'),prop:prop,value:v})}
+      }
+      function up(){document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',up);post({type:'resize-end',id:el.getAttribute('data-teka-id'),prop:prop,value:last})}
+      document.addEventListener('pointermove',move);document.addEventListener('pointerup',up);
+    }
+    e.addEventListener('pointerdown',function(ev){start(ev,'maxWidth')});
+    sh.addEventListener('pointerdown',function(ev){start(ev,'paddingY')});
+  }
+  function mark(ids,primary){
+    IDS=ids||[];Array.prototype.forEach.call(document.querySelectorAll('[data-teka-id]'),function(x){x.classList.remove('tk-canvas-selected');clearHandles(x)});
+    IDS.forEach(function(id){var x=el(id);if(x)x.classList.add('tk-canvas-selected')});
+    SELECTED=primary?el(primary):null;
+    if(SELECTED&&!SELECTED.hasAttribute('data-teka-locked'))addHandles(SELECTED);
+  }
+  function select(el,additive){
+    var id=el.getAttribute('data-teka-id');
+    post({type:'select',id:id,additive:!!additive});
+  }
   function hook(el){
     labelFor(el);
-    el.addEventListener('mouseenter',function(){if(el!==SELECTED)el.classList.add('tk-canvas-hover')});
-    el.addEventListener('mouseleave',function(){el.classList.remove('tk-canvas-hover')});
-    el.addEventListener('click',function(e){e.stopPropagation();select(el)});
-    el.addEventListener('dblclick',function(e){
-      var t=e.target.closest('[data-teka-text]');if(!t)return;e.preventDefault();e.stopPropagation();
-      t.setAttribute('contenteditable','true');t.focus();
-      t.addEventListener('blur',function(){t.removeAttribute('contenteditable');
-        post({type:'text-edit',id:el.getAttribute('data-teka-id'),field:t.getAttribute('data-teka-text'),value:t.textContent.trim()})},{once:true});
-      t.addEventListener('keydown',function(ev){if(ev.key==='Escape'||(ev.key==='Enter'&&!ev.shiftKey&&t.tagName!=='TEXTAREA')){ev.preventDefault();t.blur()}});
-    });
-    el.setAttribute('draggable','true');
-    el.addEventListener('dragstart',function(e){e.dataTransfer.setData('text/plain',el.getAttribute('data-teka-id'));el.style.opacity='.4'});
-    el.addEventListener('dragend',function(){el.style.opacity=''});
-    el.addEventListener('dragover',function(e){e.preventDefault();var r=el.getBoundingClientRect();var before=(e.clientY-r.top)<r.height/2;el.classList.toggle('tk-drag-over-top',before);el.classList.toggle('tk-drag-over-bottom',!before)});
-    el.addEventListener('dragleave',function(){el.classList.remove('tk-drag-over-top','tk-drag-over-bottom')});
-    el.addEventListener('drop',function(e){e.preventDefault();var from=e.dataTransfer.getData('text/plain');var to=el.getAttribute('data-teka-id');var r=el.getBoundingClientRect();var position=(e.clientY-r.top)<r.height/2?'before':'after';el.classList.remove('tk-drag-over-top','tk-drag-over-bottom');if(from&&to&&from!==to)post({type:'reorder',fromId:from,toId:to,position:position})});
-  }
-  function select(el){
-    if(SELECTED)SELECTED.classList.remove('tk-canvas-selected');
-    SELECTED=el;el.classList.add('tk-canvas-selected');
-    post({type:'select',id:el.getAttribute('data-teka-id')});
+    var locked=el.hasAttribute('data-teka-locked');
+    if(!locked){
+      el.addEventListener('mouseenter',function(){if(el!==SELECTED)el.classList.add('tk-canvas-hover')});
+      el.addEventListener('mouseleave',function(){el.classList.remove('tk-canvas-hover')});
+      el.addEventListener('click',function(e){e.stopPropagation();select(el,e.shiftKey)});
+      el.addEventListener('dblclick',function(e){
+        var t=e.target.closest('[data-teka-text]');if(!t)return;e.preventDefault();e.stopPropagation();
+        t.setAttribute('contenteditable','true');t.focus();
+        t.addEventListener('blur',function(){t.removeAttribute('contenteditable');
+          post({type:'text-edit',id:el.getAttribute('data-teka-id'),field:t.getAttribute('data-teka-text'),value:t.textContent.trim()})},{once:true});
+        t.addEventListener('keydown',function(ev){if(ev.key==='Escape'||(ev.key==='Enter'&&!ev.shiftKey&&t.tagName!=='TEXTAREA')){ev.preventDefault();t.blur()}});
+      });
+      el.setAttribute('draggable','true');
+      el.addEventListener('dragstart',function(e){e.dataTransfer.setData('text/plain',el.getAttribute('data-teka-id'));e.style.opacity='.4'});
+      el.addEventListener('dragend',function(){e.style.opacity=''});
+      el.addEventListener('dragover',function(e){e.preventDefault();var r=el.getBoundingClientRect();var before=(e.clientY-r.top)<r.height/2;el.classList.toggle('tk-drag-over-top',before);el.classList.toggle('tk-drag-over-bottom',!before)});
+      el.addEventListener('dragleave',function(){el.classList.remove('tk-drag-over-top','tk-drag-over-bottom')});
+      el.addEventListener('drop',function(e){e.preventDefault();var from=e.dataTransfer.getData('text/plain');var to=el.getAttribute('data-teka-id');var r=el.getBoundingClientRect();var position=(e.clientY-r.top)<r.height/2?'before':'after';el.classList.remove('tk-drag-over-top','tk-drag-over-bottom');if(from&&to&&from!==to)post({type:'reorder',fromId:from,toId:to,position:position})});
+    }
+    el.addEventListener('contextmenu',function(e){e.preventDefault();e.stopPropagation();post({type:'context',id:el.getAttribute('data-teka-id'),x:e.clientX,y:e.clientY})});
   }
   Array.prototype.forEach.call(document.querySelectorAll('[data-teka-id]'),hook);
-  document.addEventListener('click',function(){if(SELECTED){SELECTED.classList.remove('tk-canvas-selected');SELECTED=null;post({type:'select',id:null})}});
+  document.addEventListener('click',function(e){if(e.target===document.body||e.target===document.documentElement){post({type:'select',id:null})}});
+  document.addEventListener('contextmenu',function(e){if(e.target===document.body||e.target===document.documentElement){e.preventDefault();post({type:'context',id:null,x:e.clientX,y:e.clientY})}});
   window.addEventListener('message',function(ev){
     var d=ev.data||{};
-    if(d.type==='teka-select'&&d.id){var el=document.querySelector('[data-teka-id="'+d.id+'"]');if(el)select(el)}
-    if(d.type==='teka-play'){document.querySelectorAll('[data-teka-anim]').forEach(function(el){el.classList.remove('tk-in');void el.offsetWidth;el.classList.add('tk-in')})}
+    if(d.type==='teka-select-ids'){mark(d.ids||[],d.primary||null)}
+    if(d.type==='teka-tool'){document.body.classList.toggle('tk-tool-hand',d.tool==='hand')}
+    if(d.type==='teka-reveal'){var x=el(d.id);if(x){x.scrollIntoView({block:'center',behavior:'smooth'});x.classList.add('tk-canvas-hover');setTimeout(function(){x.classList.remove('tk-canvas-hover')},900)}}
+    if(d.type==='teka-play'){document.querySelectorAll('[data-teka-anim]').forEach(function(x){x.classList.remove('tk-in');void x.offsetWidth;x.classList.add('tk-in')})}
   });
   var io=new IntersectionObserver(function(entries){
-    entries.forEach(function(en){if(en.isIntersecting){var el=en.target;var delay=parseInt(el.getAttribute('data-anim-delay')||'0',10);el.style.animationDelay=delay+'ms';el.classList.add('tk-in');io.unobserve(el)}});
+    entries.forEach(function(en){if(en.isIntersecting){var x=en.target;var delay=parseInt(x.getAttribute('data-anim-delay')||'0',10);x.style.animationDelay=delay+'ms';x.classList.add('tk-in');io.unobserve(x)}});
   },{threshold:.15});
-  Array.prototype.forEach.call(document.querySelectorAll('[data-teka-anim]'),function(el){io.observe(el)});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-teka-anim]'),function(x){io.observe(x)});
   post({type:'ready'});
 })();
 <\/script>`;
@@ -551,10 +596,48 @@ const RENDERERS: Record<Block["type"], (b: Block, t: Theme, o?: RenderOptions) =
 
 /* ─────────────────────────── page + document assembly ─────────────────────────── */
 
+/* Every BlockStyles key maps to one CSS custom property consumed by the
+ * wrapper rule below — a property that is not rendered here does not exist. */
+const STYLE_VARS: Record<string, string> = {
+  paddingY: "--py", paddingX: "--px", maxWidth: "--mw", minHeight: "--mh", marginTop: "--mt", marginBottom: "--mb",
+  opacity: "--op", radius: "--br", border: "--bd", shadow: "--sh", background: "--bg", textColor: "--tc", textAlign: "--ta", align: "--ta",
+};
+const PX_KEYS = new Set(["paddingY", "paddingX", "maxWidth", "minHeight", "marginTop", "marginBottom", "radius"]);
+
+function styleVars(styles: Partial<BlockStyles>): string {
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(styles)) {
+    const v = STYLE_VARS[key];
+    if (!v || value === undefined || value === "") continue;
+    parts.push(`${v}:${PX_KEYS.has(key) ? `${Number(value)}px` : String(value)}`);
+  }
+  return parts.join(";");
+}
+
+/** Wrapper rule fed by the variables above; every default is a no-op. */
+const BLOCK_STYLE_CSS = `[data-teka-id]{background:var(--bg,transparent);opacity:var(--op,1);border-radius:var(--br,0);border:var(--bd,none);box-shadow:var(--sh,none);min-height:var(--mh,0);margin-block:var(--mt,0) var(--mb,0);text-align:var(--ta,inherit);color:var(--tc,inherit);max-width:var(--mw,none);margin-inline:auto}`;
+
+/** Breakpoint overrides are emitted as media queries that only re-declare the
+ *  overridden variables — the desktop (base) values stay untouched. */
+function responsiveCss(b: Block, cssAcc: string[]): void {
+  const sel = `[data-teka-id="${b.id}"]`;
+  for (const bp of BREAKPOINTS) {
+    const overrides = b.responsive?.[bp];
+    const vars = overrides ? styleVars(overrides) : "";
+    const hide = b.hiddenOn?.includes(bp);
+    if (!vars && !hide) continue;
+    const rules: string[] = [];
+    if (vars) rules.push(sel + "{" + vars + "}");
+    if (hide) rules.push(sel + "{display:none}");
+    cssAcc.push(`@media(max-width:${BREAKPOINT_MAX_WIDTH[bp]}px){${rules.join("")}}`);
+  }
+}
+
 function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssAcc: string[]): string {
   const renderer = RENDERERS[b.type] ?? renderCta;
   const inner = renderer(b, theme, opts);
-  const styleAttr = b.styles.paddingY ? ` style="--py:${b.styles.paddingY}px"` : "";
+  responsiveCss(b, cssAcc);
+  const styleAttr = b.styles && Object.keys(b.styles).length ? ` style="${styleVars(b.styles)}"` : "";
 
   if (b.animation) {
     const preset = presetByKey(b.animation);
@@ -571,9 +654,16 @@ function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssA
     }
   }
 
+  if (b.hidden) {
+    // a hidden block is omitted from the published site; on the canvas it stays
+    // selectable as a dashed placeholder so it can be shown again
+    if (opts.mode !== "interactive") return "";
+    return `<div data-teka-id="${b.id}" class="tk-block tk-block-hidden" role="group" aria-label="hidden block">${esc(b.name || b.type)}</div>`;
+  }
+
   if (opts.mode === "interactive") {
-    const sel = opts.selectedId === b.id ? " tk-canvas-selected" : "";
-    return `<div data-teka-id="${b.id}" data-teka-anim="${b.animation ? b.animation : ""}"${styleAttr} class="tk-block${sel}" role="group" aria-label="${esc(b.type)} block">${inner}</div>`;
+    const sel = opts.selectedIds?.includes(b.id) ? " tk-canvas-selected" : "";
+    return `<div data-teka-id="${b.id}"${b.locked ? ' data-teka-locked="1"' : ""} data-teka-anim="${b.animation ? b.animation : ""}"${styleAttr} class="tk-block${sel}" role="group" aria-label="${esc(b.type)} block">${inner}</div>`;
   }
   // static mode keeps data-teka-id markers so the code view can round-trip edits
   if (b.animation) return `<div data-teka-id="${b.id}" class="anim-${b.id}"${styleAttr}>${inner}</div>`;
@@ -581,7 +671,7 @@ function renderBlock(b: Block, theme: Theme, opts: Required<RenderOptions>, cssA
 }
 
 export function renderPage(page: Page, manifest: Manifest, options: RenderOptions = {}): string {
-  const opts: Required<RenderOptions> = { mode: "interactive", selectedId: null, showSelection: true, linkBase: "", ...options };
+  const opts: Required<RenderOptions> = { mode: "interactive", selectedId: null, selectedIds: [], showSelection: true, linkBase: "", ...options };
   const css: string[] = [];
   const body = page.blocks.map((b) => renderBlock(b, manifest.theme, opts, css)).join("\n");
   const isInteractive = opts.mode === "interactive";
@@ -597,6 +687,7 @@ export function renderPage(page: Page, manifest: Manifest, options: RenderOption
 ${fontPreload(manifest.theme)}${fontLink(manifest.theme)}
 <style>
 ${themeCss(manifest.theme)}
+${BLOCK_STYLE_CSS}
 ${isInteractive ? interactiveCss() : ""}
 ${css.join("\n")}
 @media(prefers-reduced-motion:reduce){[data-teka-anim],.tk-in,[class^="anim-"]{animation:none!important;opacity:1!important;filter:none!important;transform:none!important}}

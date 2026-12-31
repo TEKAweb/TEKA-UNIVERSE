@@ -10,6 +10,7 @@ import { GithubConnectionSection } from "./GithubConnectionSection";
 import { SubscriptionSection } from "./SubscriptionSection";
 import { CreditsSection } from "./CreditsSection";
 import { NotificationsSection } from "./NotificationsSection";
+import { useT } from "@/i18n";
 
 function SectionHeading({ id, title, hint }: { id: string; title: string; hint?: string }) {
   return (
@@ -22,49 +23,50 @@ function SectionHeading({ id, title, hint }: { id: string; title: string; hint?:
 
 export default function SettingsPage() {
   const [confirmOut, setConfirmOut] = useState(false);
+  const t = useT();
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 p-5 lg:p-8">
       <header className="flex items-center gap-3">
-        <h1 className="font-display text-2xl font-bold">Settings</h1>
+        <h1 className="font-display text-2xl font-bold">{t("nav.settings")}</h1>
       </header>
 
       <section aria-labelledby="settings-profile">
-        <SectionHeading id="settings-profile" title="Profile" hint="Identity, locale, theme and avatar." />
+        <SectionHeading id="settings-profile" title={t("settings.profile.title")} hint={t("settings.profile.hint")} />
         <ProfileSection />
       </section>
 
       <section aria-labelledby="settings-appearance">
-        <SectionHeading id="settings-appearance" title="Appearance" hint="32 color themes, layout density, text size and motion — synced to your account." />
+        <SectionHeading id="settings-appearance" title={t("settings.appearance.title")} hint={t("settings.appearance.hint")} />
         <AppearanceSection />
       </section>
 
       <section aria-labelledby="settings-github">
-        <SectionHeading id="settings-github" title="GitHub" hint="Sign-in, identity link and the repository star that unlocks your Free plan." />
+        <SectionHeading id="settings-github" title={t("settings.github.title")} hint={t("settings.github.hint")} />
         <GithubConnectionSection />
       </section>
 
       <section aria-labelledby="settings-subscription">
-        <SectionHeading id="settings-subscription" title="Subscription" hint="Your plan and what each tier includes." />
+        <SectionHeading id="settings-subscription" title={t("settings.subscription.title")} hint={t("settings.subscription.hint")} />
         <SubscriptionSection />
       </section>
 
       <section aria-labelledby="settings-credits">
-        <SectionHeading id="settings-credits" title="Credits & usage" hint="Balance, allowance cycle and transaction history." />
+        <SectionHeading id="settings-credits" title={t("settings.credits.title")} hint={t("settings.credits.hint")} />
         <CreditsSection />
       </section>
 
       <section aria-labelledby="settings-notifications">
-        <SectionHeading id="settings-notifications" title="Notifications" hint="Product updates and workspace alerts." />
+        <SectionHeading id="settings-notifications" title={t("settings.notifications.title")} hint={t("settings.notifications.hint")} />
         <NotificationsSection />
       </section>
 
       <section aria-labelledby="settings-session">
-        <SectionHeading id="settings-session" title="Session" />
+        <SectionHeading id="settings-session" title={t("settings.session.title")} />
         <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
           <div>
-            <h3 className="text-sm font-medium">Sign out</h3>
-            <p className="mt-0.5 text-xs text-ink-muted">End this session on this device and return to the landing page.</p>
+            <h3 className="text-sm font-medium">{t("nav.signOut")}</h3>
+            <p className="mt-0.5 text-xs text-ink-muted">{t("settings.session.body")}</p>
           </div>
           <Button
             variant="outline"
@@ -72,7 +74,7 @@ export default function SettingsPage() {
             icon={<LogOut className="size-4" />}
             onClick={() => setConfirmOut(true)}
           >
-            Sign out
+            {t("nav.signOut")}
           </Button>
         </Card>
       </section>
@@ -81,9 +83,9 @@ export default function SettingsPage() {
         open={confirmOut}
         onClose={() => setConfirmOut(false)}
         onConfirm={() => void useAuth.getState().logout()}
-        title="Sign out?"
-        description="You will be returned to the landing page. Your projects stay saved in the workspace."
-        confirmLabel="Sign out"
+        title={t("settings.session.confirmTitle")}
+        description={t("settings.session.confirmBody")}
+        confirmLabel={t("nav.signOut")}
       />
     </div>
   );

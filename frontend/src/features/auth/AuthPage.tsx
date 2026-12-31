@@ -11,7 +11,8 @@ import { useAuth } from "@/stores/auth";
 import { toast } from "@/stores/toast";
 import { useMotion } from "@/design-system/motion";
 import { TekaPrism } from "@/components/Brand";
-import { t, type Lang } from "@/features/landing/i18n";
+import { t as landing, type Lang } from "@/features/landing/i18n";
+import { useLocale, setLocale, localizedError } from "@/i18n";
 
 /**
  * AuthPage — sign in / create account. Real credentials only; when the backend
@@ -22,17 +23,6 @@ import { t, type Lang } from "@/features/landing/i18n";
  * degrades to a static frame under prefers-reduced-motion / "minimal".
  */
 
-const LANG_KEY = "teka.lang";
-
-function readLang(): Lang {
-  try {
-    const stored = localStorage.getItem(LANG_KEY);
-    if (stored === "fa" || stored === "en") return stored;
-    return (navigator.language ?? "").toLowerCase().startsWith("fa") ? "fa" : "en";
-  } catch {
-    return "en";
-  }
-}
 
 const AUTH_FEATURES: ReadonlyArray<string> = ["auth.f1", "auth.f2", "auth.f3"];
 
@@ -121,7 +111,7 @@ export default function AuthPage() {
   const loading = useAuth((s) => s.loading);
   const backendDown = useAuth((s) => s.backendDown);
 
-  const [lang, setLang] = useState<Lang>(readLang);
+  const lang = useLocale() as Lang;
   const [tab, setTab] = useState<Tab>("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -130,25 +120,17 @@ export default function AuthPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    root.lang = lang;
-    root.dir = lang === "fa" ? "rtl" : "ltr";
-    try {
-      localStorage.setItem(LANG_KEY, lang);
-    } catch {
-      /* storage unavailable */
-    }
-  }, [lang]);
-
-  const tr = useCallback((key: string) => t(lang, key), [lang]);
+  /* the i18n store owns <html lang dir> and the stored preference */
+  const tr = useCallback((key: string) => landing(lang, key), [lang]);
   const display = lang === "fa" ? "font-fa" : "font-display";
 
   const extractError = useCallback(
     (err: ApiError): string => {
       if (err.errors) {
-        const fieldMsgs = Object.values(err.errors).flat().join(" · ");
-        if (fieldMsgs) return fieldMsgs;
+        const localized = localizedError(err, lang);
+      if (localized !== err.message) return localized;
+      const fieldMsgs = Object.values(err.errors).flat().join(" · ");
+      if (fieldMsgs) return fieldMsgs;
       }
       return err.message;
     },
@@ -262,7 +244,7 @@ export default function AuthPage() {
               </span>
               <span className="font-display text-xs font-semibold tracking-[0.22em]">TEKA UNIVERSE</span>
             </span>
-            <LangToggle lang={lang} onChange={setLang} />
+            <LangToggle lang={lang} onChange={setLocale} />
           </div>
 
           <div className="tk-lux-glass relative overflow-hidden p-8">
@@ -320,8 +302,8 @@ export default function AuthPage() {
                 </h1>
                 <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
                   {tab === "signin"
-                    ? lang === "fa" ? "برای ادامه، وارد حساب خود شوید." : "Sign in to continue where you left off."
-                    : lang === "fa" ? "در چند ثانیه حساب بسازید و شروع کنید." : "Create an account in seconds and start building."}
+                    ? landing(lang, "auth.subtitleIn")
+                    : landing(lang, "auth.subtitleUp")}
                 </p>
 
                 <form className="mt-6 space-y-4" onSubmit={onSubmit}>
@@ -364,7 +346,7 @@ export default function AuthPage() {
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
-                        aria-label={lang === "fa" ? "نمایش رمز" : "Show password"}
+                        aria-label={landing(lang, "auth.showPassword")}
                         className="absolute end-2.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink"
                       >
                         {showPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
@@ -432,10 +414,10 @@ export default function AuthPage() {
             {backendDown ? (
               <div className="mt-6 rounded-xl border border-warning/30 bg-warning/5 p-4">
                 <div className="flex items-center gap-2">
-                  <Badge tone="warning">offline</Badge>
-                  <span className="text-sm font-medium">The API server is unreachable</span>
+                  <Badge tone="warning">{landing(lang, "auth.offlineBadge")}</Badge>
+                  <span className="text-sm font-medium">{landing(lang, "auth.offlineTitle")}</span>
                 </div>
-                <p className="mt-1.5 text-xs text-ink-muted">Sign-in is disabled until the backend answers. There is no demo data — everything in TEKA UNIVERSE is served live.</p>
+                <p className="mt-1.5 text-xs text-ink-muted">{landing(lang, "auth.offlineBody")}</p>
               </div>
             ) : null}
           </div>
