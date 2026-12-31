@@ -3,22 +3,25 @@ import type { ReactNode } from "react";
 import type { StatsPayload } from "@/lib/types";
 import { Button } from "@/components/ui/Button";
 import { Card, EmptyState, ProgressBar, RingProgress, Skeleton } from "@/components/ui/primitives";
-import { clamp, cn, formatNumber } from "@/lib/utils";
+import { clamp, cn } from "@/lib/utils";
+import { useT, formatNumber } from "@/i18n";
 
 interface Props {
   stats: StatsPayload | null;
   loading: boolean;
   error: string | null;
-  locale: string;
+  /** "fa" | "en" — kept for callers; digits follow the active locale. */
+  locale?: string;
   onRetry: () => void;
 }
 
 /** v1.5 — 14-day generation rhythm, straight from the runs table (real data,
     honest zeros for quiet days). Pure CSS bars, no chart library. */
 function TrendSpark({ data }: { data: { date: string; count: number }[] }) {
+  const t = useT();
   const max = Math.max(1, ...data.map((d) => d.count));
   return (
-    <div className="mt-3 flex items-end gap-1" role="img" aria-label="Generations per day, last 14 days">
+    <div className="mt-3 flex items-end gap-1" role="img" aria-label={t("stats.trendAria")}>
       {data.map((d, i) => (
         <div key={d.date} className="group relative flex-1">
           <div
@@ -29,7 +32,7 @@ function TrendSpark({ data }: { data: { date: string; count: number }[] }) {
             style={{ height: `${Math.max(3, (d.count / max) * 26)}px`, animationDelay: `${i * 30}ms` }}
           />
           <span className="pointer-events-none absolute -top-6 start-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-2xs opacity-0 shadow-e2 transition-opacity group-hover:opacity-100">
-            {d.count} · {d.date.slice(5)}
+            {formatNumber(d.count)} · {d.date.slice(5)}
           </span>
         </div>
       ))}
@@ -64,17 +67,18 @@ function SkeletonGrid() {
   );
 }
 
-export function StatsRow({ stats, loading, error, locale, onRetry }: Props) {
+export function StatsRow({ stats, loading, error, onRetry }: Props) {
+  const t = useT();
   if (error && !stats) {
     return (
       <Card>
         <EmptyState
           icon={<AlertTriangle className="size-5" />}
-          title="Stats unavailable"
+          title={t("stats.unavailable")}
           description={error}
           action={
             <Button variant="outline" size="sm" icon={<RefreshCw className="size-3.5" />} onClick={onRetry}>
-              Retry
+              {t("common.retry")}
             </Button>
           }
         />
@@ -92,38 +96,30 @@ export function StatsRow({ stats, loading, error, locale, onRetry }: Props) {
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <CardShell label="Projects" icon={<LayoutTemplate className="size-4" />} sub="in this workspace">
-        <p className="mt-2 font-display text-2xl font-bold">{formatNumber(s.projects_count, locale)}</p>
+      <CardShell label={t("stats.projects")} icon={<LayoutTemplate className="size-4" />} sub={t("stats.inWorkspace")}>
+        <p className="mt-2 font-display text-2xl font-bold">{formatNumber(s.projects_count)}</p>
       </CardShell>
 
-      <CardShell
-        label="Generations this month"
-        icon={<Sparkles className="size-4" />}
-        sub="every run attempt (any status) · per day, last 14 days"
-      >
-        <p className="mt-2 font-display text-2xl font-bold">{formatNumber(s.generations_this_month, locale)}</p>
+      <CardShell label={t("stats.generationsMonth")} icon={<Sparkles className="size-4" />} sub={t("stats.generationsSub")}>
+        <p className="mt-2 font-display text-2xl font-bold">{formatNumber(s.generations_this_month)}</p>
         {s.generations_last_14_days?.length ? <TrendSpark data={s.generations_last_14_days} /> : null}
       </CardShell>
 
       <CardShell
-        label="AI credits"
-        sub={`${formatNumber(wallet.balance, locale)} / ${formatNumber(wallet.monthly_allowance, locale)} monthly allowance`}
+        label={t("stats.credits")}
+        sub={t("stats.allowance", { balance: formatNumber(wallet.balance), allowance: formatNumber(wallet.monthly_allowance) })}
       >
         <div className="mt-1 flex items-center gap-3">
           <RingProgress value={creditPct} size={52} stroke={6}>
-            <span className="text-2xs font-semibold">{formatNumber(wallet.balance, locale)}</span>
+            <span className="text-2xs font-semibold">{formatNumber(wallet.balance)}</span>
           </RingProgress>
-          <p className="text-xs text-ink-muted">balance</p>
+          <p className="text-xs text-ink-muted">{t("stats.balance")}</p>
         </div>
       </CardShell>
 
-      <CardShell
-        label="Storage used"
-        icon={<HardDrive className="size-4" />}
-        sub="quota tracking arrives with billing"
-      >
+      <CardShell label={t("stats.storage")} icon={<HardDrive className="size-4" />} sub={t("stats.storageSub")}>
         <p className="mt-2 font-display text-2xl font-bold">
-          {formatNumber(s.storage_used_kb, locale)} <span className="text-sm font-medium text-ink-muted">KB</span>
+          {formatNumber(s.storage_used_kb)} <span className="text-sm font-medium text-ink-muted">KB</span>
         </p>
         <ProgressBar value={storagePct} className="mt-3" tone="cyber" />
       </CardShell>

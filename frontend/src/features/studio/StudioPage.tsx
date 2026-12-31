@@ -20,6 +20,7 @@ import CodeView from "./CodeView";
 import { CopilotPanel } from "./CopilotPanel";
 import { AiPanel } from "./AiPanel";
 import { StudioPanels } from "./StudioPanels";
+import { useT } from "@/i18n";
 
 type LoadStatus = "loading" | "error" | "ready";
 
@@ -36,6 +37,7 @@ function isTyping(): boolean {
 
 export default function StudioPage() {
   const { projectId } = useParams();
+  const t = useT();
   const navigate = useNavigate();
   const motionKit = useMotion();
 
@@ -79,22 +81,52 @@ export default function StudioPage() {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
+  /* autosave — the canvas is written to the project (a PATCH, not a version)
+     shortly after the last edit, so work survives a closed tab, a crash or a
+     jump to another screen. Versions stay explicit (Save / Ctrl+S). A save
+     started for an older snapshot never marks newer edits as saved. */
+  const manifestJson = useEditor((s) => (s.manifest ? JSON.stringify(s.manifest) : ""));
+  const autosaveTimer = useRef<number | null>(null);
+  useEffect(() => {
+    if (!dirty || !projectId) return;
+    if (autosaveTimer.current) window.clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = window.setTimeout(async () => {
+      const st = useEditor.getState();
+      if (!st.projectId || !st.manifest || !st.dirty) return;
+      const snapshot = JSON.stringify(st.manifest);
+      useEditor.setState({ saving: true });
+      try {
+        await api.updateProject(st.projectId, { manifest: st.manifest, autosave: true });
+        const current = useEditor.getState();
+        useEditor.setState({
+          saving: false,
+          ...(JSON.stringify(current.manifest) === snapshot ? { dirty: false, lastSavedAt: new Date().toISOString() } : {}),
+        });
+        pushLog("autosave — canvas persisted", "success");
+      } catch (err) {
+        useEditor.setState({ saving: false });
+        pushLog(`autosave failed — ${errText(err)}`, "error");
+      }
+    }, 1500);
+    return () => { if (autosaveTimer.current) window.clearTimeout(autosaveTimer.current); };
+  }, [dirty, manifestJson, projectId, pushLog]);
+
   /* save — shared by button and hotkey through a ref (the hook captures handlers once) */
   const save = useCallback(async () => {
     const st = useEditor.getState();
     if (!st.projectId || !st.manifest) return;
     if (!st.dirty) {
-      toast("info", "Nothing to save", "The canvas matches the last saved version.");
+      toast("info", t("studio.nothingToSave"), t("studio.nothingToSaveBody"));
       return;
     }
     setSaving(true);
     try {
-      await api.saveVersion(st.projectId, st.manifest, "Manual save");
+      await api.saveVersion(st.projectId, st.manifest, t("studio.manualSave"));
       st.markSaved(new Date().toISOString());
-      toast("success", "Version saved", "Restore it anytime from History.");
+      toast("success", t("studio.versionSaved"), t("studio.versionSavedBody"));
       pushLog("save — new version recorded", "success");
     } catch (err) {
-      toast("error", "Save failed", errText(err));
+      toast("error", t("studio.saveFailed"), errText(err));
       pushLog(`save failed — ${errText(err)}`, "error");
     } finally {
       setSaving(false);
@@ -168,7 +200,7 @@ export default function StudioPage() {
         <div className="flex h-10 shrink-0 items-center gap-2 border-t border-line bg-bg-2/60 px-3">
           <Skeleton className="h-6 w-20" />
           <span className="flex items-center gap-2 text-2xs text-ink-muted">
-            <Spinner className="size-3" /> Loading project…
+            <Spinner className="size-3" /> {t("common.loadingWorkspace")}
           </span>
         </div>
       </motion.div>
@@ -187,14 +219,14 @@ export default function StudioPage() {
         >
           <EmptyState
             icon={<AlertTriangle className="size-5" />}
-            title="Could not open project"
-            description={errorText || "The project is unavailable right now."}
+            title={t("studio.couldNotOpen")}
+            description={errorText || t("studio.couldNotOpenBody")}
             action={
               <div className="flex gap-2">
                 <Button variant="outline" icon={<RefreshCw className="size-3.5" />} onClick={() => void load()}>
                   Try again
                 </Button>
-                <Button variant="ghost" onClick={() => navigate("/app")}>Back to dashboard</Button>
+                <Button variant="ghost" onClick={() => navigate("/app")}>{t("error.backToDashboard")}</Button>
               </div>
             }
           />

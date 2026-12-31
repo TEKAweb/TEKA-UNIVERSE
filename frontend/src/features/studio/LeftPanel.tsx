@@ -4,6 +4,7 @@ import {
   Pencil, Plus, Trash2,
 } from "lucide-react";
 import { BLOCK_LIBRARY, blockMeta, findPage, type BlockType } from "@/lib/manifest";
+import { useT, useLocale } from "@/i18n";
 import { useEditor } from "@/stores/editor";
 import { toast } from "@/stores/toast";
 import { Button } from "@/components/ui/Button";
@@ -47,6 +48,8 @@ function RowAction({
 }
 
 export default function LeftPanel({ onLog }: { onLog: PushLog }) {
+  const t = useT();
+  const locale = useLocale();
   const manifest = useEditor((s) => s.manifest);
   const activePageId = useEditor((s) => s.activePageId);
   const selectedId = useEditor((s) => s.selectedId);
@@ -67,20 +70,21 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
     const st = useEditor.getState();
     const target = st.manifest && st.activePageId ? findPage(st.manifest, st.activePageId) : undefined;
     const added = !!target && target.blocks.some((b) => b.id === st.selectedId);
-    const label = blockMeta(type)?.label ?? type;
+    const meta = blockMeta(type);
+    const label = meta ? (locale === "fa" ? meta.labelFa : meta.label) : type;
     if (added) {
-      toast("success", "Block added", label);
+      toast("success", t("studio.blockAdded"), label);
       onLog(`add ${type}`, "success");
     } else {
-      toast("info", "Already on this page", `${label} appears once per page.`);
+      toast("info", t("studio.alreadyOnPage"), t("studio.appearsOnce", { label }));
     }
   };
 
   const tabs = [
-    { id: "pages" as const, label: "Pages", badge: manifest.pages.length },
-    { id: "layers" as const, label: "Layers", badge: page?.blocks.length ?? 0 },
-    { id: "components" as const, label: "Blocks" },
-    { id: "assets" as const, label: "Assets", badge: manifest.assets.length },
+    { id: "pages" as const, label: t("studio.tab.pages"), badge: manifest.pages.length },
+    { id: "layers" as const, label: t("studio.tab.layers"), badge: page?.blocks.length ?? 0 },
+    { id: "components" as const, label: t("studio.tab.blocks") },
+    { id: "assets" as const, label: t("studio.tab.assets"), badge: manifest.assets.length },
   ];
 
   return (
@@ -116,10 +120,10 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
                       </button>
                     )}
                     items={[
-                      { label: "Rename", icon: <Pencil className="size-3.5" />, onSelect: () => setRenameTarget({ id: p.id, name: p.name }) },
+                      { label: t("project.rename"), icon: <Pencil className="size-3.5" />, onSelect: () => setRenameTarget({ id: p.id, name: p.name }) },
                       ...(manifest.pages.length > 1
                         ? [{
-                            label: "Delete page",
+                            label: t("studio.deletePage"),
                             icon: <Trash2 className="size-3.5" />,
                             tone: "danger" as const,
                             separatorBefore: true,
@@ -155,28 +159,28 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
                     )}
                   >
                     <span className="w-4 text-2xs font-mono text-ink-muted/60">{idx + 1}</span>
-                    <span className="min-w-0 flex-1 truncate text-xs">{blockMeta(b.type)?.label ?? b.type}</span>
+                    <span className="min-w-0 flex-1 truncate text-xs">{blockMeta(b.type) ? (locale === "fa" ? blockMeta(b.type)!.labelFa : blockMeta(b.type)!.label) : b.type}</span>
                     <span className="hidden font-mono text-2xs text-ink-muted/60 sm:block">{shortId(b.id)}</span>
                     <div className="hidden items-center group-hover:flex">
-                      <RowAction icon={<ChevronUp className="size-3.5" />} label="Move up" disabled={idx === 0} onClick={() => store.nudgeBlock(b.id, -1)} />
-                      <RowAction icon={<ChevronDown className="size-3.5" />} label="Move down" disabled={idx === page.blocks.length - 1} onClick={() => store.nudgeBlock(b.id, 1)} />
-                      <RowAction icon={<Copy className="size-3.5" />} label="Duplicate" onClick={() => store.duplicateBlock(b.id)} />
-                      <RowAction icon={<Trash2 className="size-3.5" />} label="Delete" danger onClick={() => store.removeBlock(b.id)} />
+                      <RowAction icon={<ChevronUp className="size-3.5" />} label={t("studio.moveUp")} disabled={idx === 0} onClick={() => store.nudgeBlock(b.id, -1)} />
+                      <RowAction icon={<ChevronDown className="size-3.5" />} label={t("studio.moveDown")} disabled={idx === page.blocks.length - 1} onClick={() => store.nudgeBlock(b.id, 1)} />
+                      <RowAction icon={<Copy className="size-3.5" />} label={t("project.duplicate")} onClick={() => store.duplicateBlock(b.id)} />
+                      <RowAction icon={<Trash2 className="size-3.5" />} label={t("project.delete")} danger onClick={() => store.removeBlock(b.id)} />
                     </div>
                   </div>
                 );
               })}
             </div>
           ) : (
-            <p className="px-2 py-6 text-center text-xs text-ink-muted">No blocks on this page yet — add one from the Blocks tab.</p>
+            <p className="px-2 py-6 text-center text-xs text-ink-muted">{t("studio.noBlocks")}</p>
           )
         ) : null}
 
         {tab === "components" ? (
           <div className="space-y-3">
             {[
-              { title: "Structure", types: BLOCK_LIBRARY.filter((b) => STRUCTURE_TYPES.includes(b.type)) },
-              { title: "Sections", types: BLOCK_LIBRARY.filter((b) => !STRUCTURE_TYPES.includes(b.type)) },
+              { title: t("studio.groupStructure"), types: BLOCK_LIBRARY.filter((b) => STRUCTURE_TYPES.includes(b.type)) },
+              { title: t("studio.groupSections"), types: BLOCK_LIBRARY.filter((b) => !STRUCTURE_TYPES.includes(b.type)) },
             ].map((group) => (
               <div key={group.title}>
                 <p className="px-1 pb-1.5 text-2xs font-semibold uppercase tracking-wider text-ink-muted">{group.title}</p>
@@ -202,8 +206,8 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
           manifest.assets.length === 0 ? (
             <EmptyState
               icon={<ImageIcon className="size-5" />}
-              title="No assets"
-              description="This project has no uploaded assets yet."
+              title={t("studio.noAssets")}
+              description={t("studio.noAssetsBody")}
             />
           ) : (
             <div className="space-y-1.5">
@@ -232,17 +236,17 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
       <Modal
         open={renameTarget !== null}
         onClose={() => setRenameTarget(null)}
-        title="Rename page"
+        title={t("studio.renamePage")}
         footer={
           <>
-            <Button variant="outline" onClick={() => setRenameTarget(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setRenameTarget(null)}>{t("common.cancel")}</Button>
             <Button
               onClick={() => {
                 if (!renameTarget) return;
                 const name = renameTarget.name.trim();
                 if (!name) return;
                 store.renamePage(renameTarget.id, name);
-                toast("success", "Page renamed", name);
+                toast("success", t("studio.pageRenamed"), name);
                 onLog(`rename page to "${name}"`, "success");
                 setRenameTarget(null);
               }}
@@ -252,7 +256,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
           </>
         }
       >
-        <Label>Page name</Label>
+        <Label>{t("studio.pageName")}</Label>
         <Input
           autoFocus
           value={renameTarget?.name ?? ""}
@@ -263,17 +267,17 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
       <Modal
         open={newPageOpen}
         onClose={() => setNewPageOpen(false)}
-        title="New page"
-        description="Pages start with a nav and footer — everything else is yours to compose."
+        title={t("studio.newPage")}
+        description={t("studio.newPageBody")}
         footer={
           <>
-            <Button variant="outline" onClick={() => setNewPageOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setNewPageOpen(false)}>{t("common.cancel")}</Button>
             <Button
               onClick={() => {
                 const name = newPageName.trim();
                 if (!name) return;
                 store.addPage(name);
-                toast("success", "Page added", name);
+                toast("success", t("studio.pageAdded"), name);
                 onLog(`add page ${name}`, "success");
                 setNewPageOpen(false);
               }}
@@ -283,7 +287,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
           </>
         }
       >
-        <Label>Page name</Label>
+        <Label>{t("studio.pageName")}</Label>
         <Input autoFocus value={newPageName} onChange={(e) => setNewPageName(e.target.value)} placeholder="Pricing" />
       </Modal>
 
@@ -294,12 +298,12 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
           if (!deletePageId) return;
           const target = manifest.pages.find((p) => p.id === deletePageId);
           store.removePage(deletePageId);
-          toast("info", "Page removed", target ? `${target.name} deleted — undo with Ctrl+Z.` : undefined);
+          toast("info", t("studio.pageRemoved"), target ? t("studio.pageRemovedBody", { name: target.name }) : undefined);
           onLog(`remove page ${target?.name ?? deletePageId}`, "warn");
         }}
         title="Delete this page?"
-        description="The page and its blocks are removed from the manifest. You can undo immediately."
-        confirmLabel="Delete page"
+        description={t("studio.deletePageBody")}
+        confirmLabel={t("studio.deletePage")}
       />
     </aside>
   );

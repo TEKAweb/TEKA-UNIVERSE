@@ -12,7 +12,7 @@ import { toast } from "@/stores/toast";
 import { Button } from "@/components/ui/Button";
 import { Input, Label, Select } from "@/components/ui/Input";
 import { Badge, Card, EmptyState } from "@/components/ui/primitives";
-import { formatNumber } from "@/lib/utils";
+import { useT, formatNumber, localizedError, categoryLabel } from "@/i18n";
 import { prettyKey } from "./pipeline";
 
 const CATEGORIES: ProjectCategory[] = ["website", "landing", "portfolio", "shop", "dashboard", "blog", "other"];
@@ -36,7 +36,8 @@ export function ResultStep({ run, onDiscard }: Props) {
     }
   }, [run]);
 
-  const [name, setName] = useState(intent?.brand ? `${intent.brand} Site` : "New project");
+  const t = useT();
+  const [name, setName] = useState(intent?.brand ? t("result.brandSite", { brand: intent.brand }) : t("result.newProject"));
   const [category, setCategory] = useState<ProjectCategory>("website");
   const [saving, setSaving] = useState(false);
   const [savedId, setSavedId] = useState<string | null>(null);
@@ -56,12 +57,12 @@ export function ResultStep({ run, onDiscard }: Props) {
   const accept = async (thenNavigate: boolean) => {
     if (!manifest || saving) return;
     const finalName = name.trim();
-    if (!finalName) { setSaveError("Give the project a name first."); return; }
+    if (!finalName) { setSaveError(t("newProject.needName")); return; }
     setSaving(true);
     setSaveError(null);
     try {
       const project = await api.acceptGeneration(run.id, finalName, category);
-      toast("success", thenNavigate ? "Opening in Studio" : "Project saved", project.name);
+      toast("success", thenNavigate ? t("result.opening") : t("result.saved"), project.name);
       void useAuth.getState().refresh();
       if (thenNavigate) {
         navigate(`/studio/${project.id}`);
@@ -70,10 +71,9 @@ export function ResultStep({ run, onDiscard }: Props) {
       }
     } catch (e) {
       if (e instanceof ApiError) {
-        const extra = e.code === "quota_exceeded" ? " — plan switching activates with payment integration" : "";
-        setSaveError(`${e.message}${extra}`);
+        setSaveError(e.code === "quota_exceeded" ? `${localizedError(e)}${t("project.quotaNote")}` : localizedError(e));
       } else {
-        setSaveError("Could not save the project.");
+        setSaveError(t("errors.server_error"));
       }
     } finally {
       setSaving(false);
@@ -81,10 +81,10 @@ export function ResultStep({ run, onDiscard }: Props) {
   };
 
   const chips: { label: string; value: string }[] = [];
-  if (intent?.brand) chips.push({ label: "brand", value: intent.brand });
-  if (intent?.industry) chips.push({ label: "industry", value: prettyKey(intent.industry) });
-  if (manifest?.theme.direction) chips.push({ label: "direction", value: prettyKey(manifest.theme.direction) });
-  chips.push({ label: "language", value: run.language === "fa" ? "Persian · RTL" : "English" });
+  if (intent?.brand) chips.push({ label: t("result.chip.brand"), value: intent.brand });
+  if (intent?.industry) chips.push({ label: t("result.chip.industry"), value: prettyKey(intent.industry) });
+  if (manifest?.theme.direction) chips.push({ label: t("result.chip.direction"), value: prettyKey(manifest.theme.direction) });
+  chips.push({ label: t("result.chip.language"), value: run.language === "fa" ? t("result.chip.fa") : t("result.chip.en") });
 
   const slug = (name.trim() || "preview").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const address = `teka.local/${slug || "preview"}`;
@@ -94,24 +94,24 @@ export function ResultStep({ run, onDiscard }: Props) {
       {/* summary */}
       <Card className="h-fit space-y-4 p-5">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-display text-lg font-semibold">Result</h2>
+          <h2 className="font-display text-lg font-semibold">{t("result.title")}</h2>
           {run.driver ? <Badge tone="violet" className="font-mono">{run.driver}</Badge> : null}
         </div>
         {run.driver === "teka-local-v1" ? (
           <p className="rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-2xs leading-relaxed text-ink-muted">
-            Built by the deterministic local engine (no model gateway configured here) — every stage still ran for real: planning, copywriting, codegen, validation, compile.
+            {t("result.localEngine")}
           </p>
         ) : null}
 
         <div className="flex items-center justify-between rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-xs">
-          <span className="flex items-center gap-1.5 text-ink-muted"><Coins className="size-3.5" aria-hidden /> Credits spent</span>
+          <span className="flex items-center gap-1.5 text-ink-muted"><Coins className="size-3.5" aria-hidden /> {t("result.creditsSpent")}</span>
           <span className="font-mono">
             {formatNumber(run.credits_spent)}
           </span>
         </div>
 
         <div>
-          <p className="mb-1.5 text-xs font-medium text-ink-muted">Pages ({pages.length})</p>
+          <p className="mb-1.5 text-xs font-medium text-ink-muted">{t("result.pages", { count: formatNumber(pages.length) })}</p>
           <ul className="space-y-1">
             {pages.map((p) => (
               <li key={p} className="flex items-center gap-2 text-sm">
@@ -124,10 +124,8 @@ export function ResultStep({ run, onDiscard }: Props) {
 
         <div>
           <p className="mb-1.5 text-xs font-medium text-ink-muted">
-            Intent
-            <span className="ms-1.5 font-normal text-2xs text-ink-muted/70">
-              estimated locally from your prompt
-            </span>
+            {t("result.intent")}
+            <span className="ms-1.5 font-normal text-2xs text-ink-muted/70">{t("result.intentHint")}</span>
           </p>
           <div className="flex flex-wrap gap-1.5">
             {chips.map((chip) => (
@@ -138,13 +136,13 @@ export function ResultStep({ run, onDiscard }: Props) {
 
         <div className="space-y-3 border-t border-line pt-4">
           <div>
-            <Label hint="editable">Project name</Label>
+            <Label hint={t("result.editable")}>{t("project.nameLabel")}</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div>
-            <Label>Category</Label>
+            <Label>{t("dashboard.category")}</Label>
             <Select value={category} onChange={(e) => setCategory(e.target.value as ProjectCategory)}>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              {CATEGORIES.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
             </Select>
           </div>
         </div>
@@ -161,11 +159,11 @@ export function ResultStep({ run, onDiscard }: Props) {
         <div className="flex flex-wrap gap-2">
           {savedId ? (
             <Button icon={<ArrowRight className="size-4" />} onClick={() => navigate(`/studio/${savedId}`)}>
-              Open in Studio
+              {t("result.openInStudio")}
             </Button>
           ) : (
             <Button loading={saving} icon={<ArrowRight className="size-4" />} onClick={() => void accept(true)}>
-              Open in Studio
+              {t("result.openInStudio")}
             </Button>
           )}
           <Button
@@ -174,14 +172,14 @@ export function ResultStep({ run, onDiscard }: Props) {
             icon={<Save className="size-4" />}
             onClick={() => void accept(false)}
           >
-            {savedId ? "Saved" : "Save as project"}
+            {savedId ? t("result.saved") : t("result.saveAs")}
           </Button>
           <Button variant="ghost" icon={<Trash2 className="size-4" />} onClick={onDiscard}>
-            Discard
+            {t("result.discard")}
           </Button>
         </div>
         {wallet ? (
-          <p className="text-2xs text-ink-muted">Wallet after runs: {formatNumber(wallet.balance)} credits.</p>
+          <p className="text-2xs text-ink-muted">{t("result.walletAfter", { count: formatNumber(wallet.balance) })}</p>
         ) : null}
       </Card>
 
@@ -193,18 +191,18 @@ export function ResultStep({ run, onDiscard }: Props) {
           <span className="size-2.5 rounded-full bg-success/70" aria-hidden />
           <span className="ms-3 flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-bg-2 px-2.5 py-0.5 font-mono text-2xs text-ink-muted">
             <Tag className="size-3 shrink-0" aria-hidden />
-            <span className="truncate">{address}</span>
+            <span className="truncate" dir="ltr">{address}</span>
           </span>
-          <span className="ms-auto shrink-0 text-2xs text-ink-muted">scaled 75%</span>
+          <span className="ms-auto shrink-0 text-2xs text-ink-muted">{t("result.scaled")}</span>
         </div>
         <div className="relative h-[560px] overflow-hidden">
           {html ? (
             <div
-              className="absolute start-0 top-0 origin-top-left"
+              className="absolute start-0 top-0 origin-top-left rtl:origin-top-right"
               style={{ width: "133.333%", height: "133.333%", transform: "scale(0.75)" }}
             >
               <iframe
-                title="Generated site preview"
+                title={t("result.previewTitle")}
                 srcDoc={html}
                 sandbox=""
                 className="h-full w-full border-0 bg-white"
@@ -212,8 +210,8 @@ export function ResultStep({ run, onDiscard }: Props) {
             </div>
           ) : (
             <EmptyState
-              title="Preview unavailable"
-              description="The run did not return a renderable manifest."
+              title={t("result.previewUnavailable")}
+              description={t("result.previewUnavailableBody")}
             />
           )}
         </div>

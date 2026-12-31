@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "./Button";
+import { useT } from "@/i18n";
 
 interface ModalProps {
   open: boolean;
@@ -16,6 +17,7 @@ interface ModalProps {
 const sizes = { sm: "max-w-sm", md: "max-w-md", lg: "max-w-2xl" };
 
 export function Modal({ open, onClose, title, description, children, footer, size = "sm" }: ModalProps) {
+  const t = useT();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -33,7 +35,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
             <h2 className="font-display font-semibold text-lg">{title}</h2>
             {description ? <p className="text-sm text-ink-muted mt-1">{description}</p> : null}
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close dialog">
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label={t("common.close")}>
             <X className="size-4" />
           </Button>
         </div>
@@ -45,10 +47,11 @@ export function Modal({ open, onClose, title, description, children, footer, siz
 }
 
 export function ConfirmDialog({
-  open, onClose, onConfirm, title, description, confirmLabel = "Delete", tone = "danger",
+  open, onClose, onConfirm, title, description, confirmLabel, tone = "danger",
 }: {
   open: boolean; onClose: () => void; onConfirm: () => void; title: string; description?: string; confirmLabel?: string; tone?: "danger" | "primary";
 }) {
+  const t = useT();
   return (
     <Modal
       open={open}
@@ -57,8 +60,8 @@ export function ConfirmDialog({
       description={description}
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button variant={tone === "danger" ? "danger" : "primary"} onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</Button>
+          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
+          <Button variant={tone === "danger" ? "danger" : "primary"} onClick={() => { onConfirm(); onClose(); }}>{confirmLabel ?? t("common.delete")}</Button>
         </>
       }
     />

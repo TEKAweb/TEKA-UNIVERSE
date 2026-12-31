@@ -5,7 +5,6 @@ import type { MarketplaceTemplate, ProjectCategory } from "@/lib/types";
 import { createEmptyManifest } from "@/lib/manifest";
 import { STYLE_DIRECTIONS } from "@/lib/engine/registry";
 import { useProjects } from "@/stores/projects";
-import { useAuth } from "@/stores/auth";
 import { toast } from "@/stores/toast";
 import { Button } from "@/components/ui/Button";
 import { Input, Label, Select, Textarea } from "@/components/ui/Input";
@@ -13,6 +12,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Skeleton } from "@/components/ui/primitives";
 import { themePaletteFor } from "./thumbnail";
 import { cn } from "@/lib/utils";
+import { useLocale, useT, localizedError, categoryLabel, formatNumber } from "@/i18n";
 
 const CATEGORIES: ProjectCategory[] = ["website", "landing", "portfolio", "shop", "dashboard", "blog", "other"];
 
@@ -23,6 +23,8 @@ interface Props {
 }
 
 export function NewProjectModal({ open, onClose, onCreated }: Props) {
+  const t = useT();
+  const locale = useLocale();
   const [source, setSource] = useState<"blank" | "figma" | "templates">("blank");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -56,9 +58,9 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
     if (!open || source !== "templates" || templates || templatesLoading) return;
     setTemplatesLoading(true);
     // Persian callers see the Iranian templates first, with their badge
-    api.marketplaceTemplates(useAuth.getState().user?.locale ?? "en")
+    api.marketplaceTemplates(locale)
       .then(setTemplates)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Could not load the template catalog."))
+      .catch((e) => setError(localizedError(e)))
       .finally(() => setTemplatesLoading(false));
   }, [open, source, templates, templatesLoading]);
 
@@ -70,15 +72,11 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
     try {
       const created = await api.installTemplate(tpl.id);
       await useProjects.getState().load();
-      toast("success", "Template installed", created.name);
+      toast("success", t("newProject.templateInstalled"), created.name);
       onCreated(created.id);
     } catch (e) {
-      if (e instanceof ApiError) {
-        setError(e.message);
-        if (e.status === 422 && e.code === "quota_exceeded") setQuota(true);
-      } else {
-        setError("Could not install the template.");
-      }
+      setError(localizedError(e));
+      if (e instanceof ApiError && e.status === 422 && e.code === "quota_exceeded") setQuota(true);
     } finally {
       setInstalling(null);
     }
@@ -88,7 +86,7 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
     if (source === "figma") return void submitFigma();
     if (source === "templates") return; // installs are handled per template card
     const finalName = name.trim();
-    if (!finalName) { setError("Give the project a name first."); return; }
+    if (!finalName) { setError(t("newProject.needName")); return; }
     setBusy(true);
     setError(null);
     setQuota(false);
@@ -107,71 +105,62 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
         await useProjects.getState().load();
         id = created.id;
       }
-      toast("success", "Project created", finalName);
+      toast("success", t("newProject.created"), finalName);
       onCreated(id);
     } catch (e) {
-      if (e instanceof ApiError) {
-        setError(e.message);
-        if (e.status === 422 && e.code === "quota_exceeded") setQuota(true);
-      } else {
-        setError("Could not create the project.");
-      }
+      setError(localizedError(e));
+      if (e instanceof ApiError && e.status === 422 && e.code === "quota_exceeded") setQuota(true);
     } finally {
       setBusy(false);
     }
   };
 
   const submitFigma = async () => {
-    if (!figmaUrl.trim()) { setError("Paste a Figma file URL first."); return; }
-    if (!figmaToken.trim()) { setError("A Figma personal access token is required — it is used once and never stored."); return; }
+    if (!figmaUrl.trim()) { setError(t("newProject.figma.needUrl")); return; }
+    if (!figmaToken.trim()) { setError(t("newProject.figma.needToken")); return; }
     setBusy(true);
     setError(null);
     setQuota(false);
     try {
       const created = await api.importFigma({ url: figmaUrl.trim(), token: figmaToken.trim(), name: name.trim() || undefined });
       await useProjects.getState().load();
-      toast("success", "Figma file imported", `${created.page_count} page(s) mapped onto TEKA blocks.`);
+      toast("success", t("newProject.figma.imported"), t("newProject.figma.pagesMapped", { count: formatNumber(created.page_count) }));
       onCreated(created.id);
     } catch (e) {
-      if (e instanceof ApiError) {
-        setError(e.message);
-        if (e.status === 422 && e.code === "quota_exceeded") setQuota(true);
-      } else {
-        setError("The Figma import failed.");
-      }
+      setError(localizedError(e));
+      if (e instanceof ApiError && e.status === 422 && e.code === "quota_exceeded") setQuota(true);
     } finally {
       setBusy(false);
     }
   };
 
+  const titleKey = source === "figma" ? "newProject.figma.title" : source === "templates" ? "newProject.templates.title" : "newProject.title";
+  const descKey = source === "figma" ? "newProject.figma.description" : source === "templates" ? "newProject.templates.description" : "newProject.description";
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={source === "figma" ? "Import from Figma" : source === "templates" ? "Start from a template" : "New project"}
-      description={source === "figma"
-        ? "Top-level frames become pages; text and colors map onto TEKA blocks. Your token is used once, never stored."
-        : source === "templates"
-          ? "Curated starting points generated by the real TEKA engine — installing creates a project you fully own and can edit everywhere."
-          : "An empty workspace you shape in Studio — or fill later with an AI generation."}
+      title={t(titleKey)}
+      description={t(descKey)}
       size="md"
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           <Button
             icon={source === "figma" ? <Figma className="size-4" /> : <Plus className="size-4" />}
             loading={busy}
             onClick={() => void submit()}
             disabled={source === "templates"}
           >
-            {source === "figma" ? "Import file" : source === "templates" ? "Pick a template above" : "Create project"}
+            {source === "figma" ? t("newProject.figma.import") : source === "templates" ? t("newProject.templates.pick") : t("newProject.create")}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
         {/* source switch */}
-        <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Project source">
+        <div className="grid grid-cols-3 gap-2" role="tablist" aria-label={t("newProject.source")}>
           <button
             type="button"
             role="tab"
@@ -182,7 +171,7 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
               source === "blank" ? "border-violet/50 bg-violet/15 text-ink" : "border-line text-ink-muted hover:text-ink",
             )}
           >
-            Start blank
+            {t("newProject.startBlank")}
           </button>
           <button
             type="button"
@@ -194,7 +183,7 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
               source === "templates" ? "border-violet/50 bg-violet/15 text-ink" : "border-line text-ink-muted hover:text-ink",
             )}
           >
-            <LayoutTemplate className="size-3.5" /> Templates
+            <LayoutTemplate className="size-3.5" /> {t("newProject.templates.tab")}
           </button>
           <button
             type="button"
@@ -246,13 +235,13 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
                     <p className="mt-1 flex gap-2 font-mono text-2xs text-ink-muted/80">
                       <span>{tpl.style_direction}</span>
                       <span>·</span>
-                      <span>{tpl.page_count} page(s)</span>
+                      <span>{t("newProject.templates.pages", { count: formatNumber(tpl.page_count, locale) })}</span>
                       <span>·</span>
-                      <span>{tpl.block_count} blocks</span>
+                      <span>{t("newProject.templates.blocks", { count: formatNumber(tpl.block_count, locale) })}</span>
                       {tpl.preview.direction === "rtl" ? (
                         <>
                           <span>·</span>
-                          <span>فارسی</span>
+                          <span>{t("common.persian")}</span>
                         </>
                       ) : null}
                     </p>
@@ -264,72 +253,76 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
                     disabled={Boolean(installing) && installing !== tpl.id}
                     onClick={() => void installTemplate(tpl)}
                   >
-                    Install
+                    {t("newProject.templates.install")}
                   </Button>
                 </div>
               ))
             ) : (
-              <p className="py-8 text-center text-xs text-ink-muted">The catalog is empty right now — try the AI generator instead.</p>
+              <p className="py-8 text-center text-xs text-ink-muted">{t("newProject.templates.empty")}</p>
             )}
           </div>
         ) : source === "figma" ? (
           <>
             <div>
-              <Label>Figma file URL</Label>
+              <Label>{t("newProject.figma.url")}</Label>
               <Input
                 value={figmaUrl}
                 onChange={(e) => setFigmaUrl(e.target.value)}
                 placeholder="https://www.figma.com/design/AbCdEf…/Portfolio"
+                dir="ltr"
+                className="text-start"
                 autoFocus
               />
             </div>
             <div>
-              <Label hint="content read scope · used once">Personal access token</Label>
+              <Label hint={t("newProject.figma.tokenHint")}>{t("newProject.figma.token")}</Label>
               <Input
                 type="password"
                 value={figmaToken}
                 onChange={(e) => setFigmaToken(e.target.value)}
                 placeholder="figu_…"
+                dir="ltr"
+                className="text-start"
               />
             </div>
             <div>
-              <Label hint="optional">Project name</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Defaults to the Figma file name" />
+              <Label hint={t("common.optional")}>{t("newProject.figma.name")}</Label>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("newProject.figma.namePlaceholder")} />
             </div>
           </>
         ) : (
           <>
             <div>
-              <Label>Name</Label>
+              <Label>{t("newProject.name")}</Label>
               <Input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Acme landing page"
+                placeholder={t("newProject.namePlaceholder")}
                 autoFocus
                 onKeyDown={(e) => { if (e.key === "Enter" && !busy) void submit(); }}
               />
             </div>
             <div>
-              <Label hint="optional">Description</Label>
+              <Label hint={t("common.optional")}>{t("newProject.description")}</Label>
               <Textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="What is this project for?"
+                placeholder={t("newProject.descriptionPlaceholder")}
                 className="min-h-16"
                 rows={2}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label>Category</Label>
+                <Label>{t("dashboard.category")}</Label>
                 <Select value={category} onChange={(e) => setCategory(e.target.value as ProjectCategory)}>
-                  {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  {CATEGORIES.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
                 </Select>
               </div>
               <div>
-                <Label hint="presets the theme">Style direction</Label>
+                <Label hint={t("newProject.directionHint")}>{t("newProject.direction")}</Label>
                 <Select value={direction} onChange={(e) => setDirection(e.target.value)}>
-                  <option value="auto">Auto</option>
+                  <option value="auto">{t("newProject.directionAuto")}</option>
                   {Object.entries(STYLE_DIRECTIONS).map(([key, def]) => (
                     <option key={key} value={key}>{def.label}</option>
                   ))}
@@ -346,14 +339,7 @@ export function NewProjectModal({ open, onClose, onCreated }: Props) {
               {error}
             </p>
             {quota ? (
-              <p className="mt-1.5 text-2xs text-ink-muted">
-                Free plan project limit reached — plan switching activates with payment integration. You can free a slot by archiving or deleting a project.
-              </p>
-            ) : null}
-            {source === "figma" && error === null ? (
-              <p className="mt-1.5 text-2xs text-ink-muted">
-                The importer reads real text, layout and color data through the Figma REST API and maps it to registry tokens — no design is invented.
-              </p>
+              <p className="mt-1.5 text-2xs text-ink-muted">{t("newProject.quotaNote")}</p>
             ) : null}
           </div>
         ) : null}

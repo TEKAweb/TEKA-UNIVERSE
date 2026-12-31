@@ -2,25 +2,32 @@ import { CheckCircle2, FileText, FolderPlus, History, Sparkles } from "lucide-re
 import type { LucideIcon } from "lucide-react";
 import type { ActivityItem } from "@/lib/types";
 import { relativeTime } from "@/lib/utils";
+import { useLocale, useT, type MessageKey } from "@/i18n";
 
-const ACTION_MAP: Record<string, { label: string; Icon: LucideIcon }> = {
-  "project.created": { label: "Created project", Icon: FolderPlus },
-  "project.updated": { label: "Updated project", Icon: FileText },
-  "generation.created": { label: "Ran a generation", Icon: Sparkles },
-  "generation.accepted": { label: "Accepted generation result", Icon: CheckCircle2 },
+const ACTION_MAP: Record<string, { label: MessageKey; Icon: LucideIcon }> = {
+  "project.created": { label: "activity.projectCreated", Icon: FolderPlus },
+  "project.updated": { label: "activity.projectUpdated", Icon: FileText },
+  "project.duplicated": { label: "activity.projectDuplicated", Icon: FileText },
+  "project.deleted": { label: "activity.projectDeleted", Icon: FileText },
+  "project.renamed": { label: "activity.projectRenamed", Icon: FileText },
+  "generation.created": { label: "activity.generationCreated", Icon: Sparkles },
+  "generation.succeeded": { label: "activity.generationSucceeded", Icon: Sparkles },
+  "generation.accepted": { label: "activity.generationAccepted", Icon: CheckCircle2 },
+  "version.saved": { label: "activity.versionSaved", Icon: History },
+  "version.restored": { label: "activity.versionRestored", Icon: History },
+  "star_gate.unlocked": { label: "activity.starUnlocked", Icon: CheckCircle2 },
 };
 
-function humanize(action: string): string {
-  return action
-    .split(/[._]/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
+/** Unknown actions keep their raw key — never an invented translation. */
+function fallbackLabel(action: string): string {
+  return action.replace(/[._]/g, " ");
 }
 
-export function ActivityList({ items, locale }: { items: ActivityItem[]; locale: string }) {
+export function ActivityList({ items, locale: localeProp }: { items: ActivityItem[]; locale?: string }) {
+  const locale = useLocale();
+  const t = useT();
   if (items.length === 0) {
-    return <p className="py-6 text-center text-xs text-ink-muted">No activity yet — actions you take will appear here.</p>;
+    return <p className="py-6 text-center text-xs text-ink-muted">{t("activity.empty")}</p>;
   }
   return (
     <ul className="divide-y divide-line">
@@ -34,8 +41,8 @@ export function ActivityList({ items, locale }: { items: ActivityItem[]; locale:
               <Icon className="size-3.5" aria-hidden />
             </span>
             <span className="min-w-0 flex-1 text-sm">
-              {hit ? hit.label : humanize(item.action)}
-              {subject ? <span className="text-ink-muted"> — {subject}</span> : null}
+              {hit ? t(hit.label) : fallbackLabel(item.action)}
+              {subject ? <span className="text-ink-muted"> — <bdi>{subject}</bdi></span> : null}
             </span>
             <span className="shrink-0 text-2xs text-ink-muted">{relativeTime(item.created_at, locale)}</span>
           </li>

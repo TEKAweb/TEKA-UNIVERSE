@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Check, ChevronDown, Github, History, Languages, MousePointerClick, Move, Palette as PaletteIcon,
@@ -12,6 +12,7 @@ import { FONT_PAIRS, PALETTES, STYLE_DIRECTIONS, type Palette, type StyleDirecti
 import { TekaPrism } from "@/components/Brand";
 import { cn, formatNumber } from "@/lib/utils";
 import { t, type Lang } from "./i18n";
+import { useLocale, setLocale, getLocale } from "@/i18n";
 import HeroCanvas from "./HeroCanvas";
 
 /**
@@ -19,30 +20,9 @@ import HeroCanvas from "./HeroCanvas";
  * Cinematic dark identity, bilingual EN/FA with full RTL, honest marketing.
  */
 
-const LANG_KEY = "teka.lang";
-
 /* ─────────────────────────── language plumbing ─────────────────────────── */
-
-function readLang(): Lang {
-  try {
-    const stored = localStorage.getItem(LANG_KEY);
-    if (stored === "fa" || stored === "en") return stored;
-    return (navigator.language ?? "").toLowerCase().startsWith("fa") ? "fa" : "en";
-  } catch {
-    return "en";
-  }
-}
-
-function applyLang(lang: Lang): void {
-  const root = document.documentElement;
-  root.lang = lang;
-  root.dir = lang === "fa" ? "rtl" : "ltr";
-  try {
-    localStorage.setItem(LANG_KEY, lang);
-  } catch {
-    /* storage unavailable — language still applies for this session */
-  }
-}
+/* The locale lives in the central i18n store (src/i18n): Persian by default,
+   one writer of <html lang dir>, the same preference everywhere in the app. */
 
 function scrollToId(id: string): void {
   const el = document.getElementById(id);
@@ -895,14 +875,10 @@ function SiteFooter({ tr }: { tr: Tr }) {
 /* ─────────────────────────── page ─────────────────────────── */
 
 export default function LandingPage() {
-  const [lang, setLang] = useState<Lang>(readLang);
-
-  useLayoutEffect(() => {
-    applyLang(lang);
-  }, [lang]);
+  const lang = useLocale() as Lang;
 
   const tr = useCallback<Tr>((key: string) => t(lang, key), [lang]);
-  const toggleLang = useCallback(() => setLang((l) => (l === "en" ? "fa" : "en")), []);
+  const toggleLang = useCallback(() => setLocale(getLocale() === "en" ? "fa" : "en"), []);
 
   return (
     <div className={cn("min-h-screen overflow-x-clip bg-bg text-ink", lang === "fa" && "font-fa")}>

@@ -5,7 +5,7 @@ import { STYLE_DIRECTIONS } from "@/lib/engine/registry";
 import { Button } from "@/components/ui/Button";
 import { Label, Select, Textarea } from "@/components/ui/Input";
 import { Badge, Card } from "@/components/ui/primitives";
-import { formatNumber } from "@/lib/utils";
+import { formatNumber, useT } from "@/i18n";
 import { StarGateCard } from "@/features/settings/StarGateCard";
 import { EXAMPLE_PROMPTS, MODE_COSTS, MODE_OPTIONS } from "./pipeline";
 
@@ -29,6 +29,7 @@ export function BriefStep({
   prompt, onPromptChange, genMode, onGenModeChange,
   styleDirection, onStyleDirectionChange, balance, starLocked, onRun,
 }: Props) {
+  const t = useT();
   const cost = MODE_COSTS[genMode];
   const insufficient = balance < cost;
   const isVision = genMode === "screenshot_to_website";
@@ -41,16 +42,16 @@ export function BriefStep({
     setImageError(null);
     if (!file) return;
     if (!ACCEPTED.includes(file.type)) {
-      setImageError("Only PNG, JPEG or WebP images are accepted.");
+      setImageError(t("generate.image.wrongType"));
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      setImageError(`The image is ${Math.round(file.size / 1024)} KB — 2 MB maximum.`);
+      setImageError(t("generate.image.tooLarge", { size: formatNumber(Math.round(file.size / 1024)) }));
       return;
     }
     const reader = new FileReader();
     reader.onload = () => setReferenceImage(typeof reader.result === "string" ? reader.result : null);
-    reader.onerror = () => setImageError("The file could not be read.");
+    reader.onerror = () => setImageError(t("generate.image.unreadable"));
     reader.readAsDataURL(file);
   };
 
@@ -58,35 +59,35 @@ export function BriefStep({
     <div className="space-y-5">
       <Card className="p-5">
         <div className="flex items-center justify-between gap-3">
-          <Label>Describe what to build</Label>
-          <span className="font-mono text-2xs text-ink-muted">{prompt.length} / {MAX_CHARS}</span>
+          <Label>{t("generate.describe")}</Label>
+          <span className="font-mono text-2xs text-ink-muted" dir="ltr">{prompt.length} / {MAX_CHARS}</span>
         </div>
         <Textarea
           value={prompt}
           maxLength={MAX_CHARS}
           onChange={(e) => onPromptChange(e.target.value)}
-          placeholder="A portfolio for a photographer with a gallery, about page and contact form…"
+          placeholder={t("generate.placeholder")}
           className="min-h-32"
         />
         <p className="mt-2 flex items-center gap-1.5 text-2xs text-ink-muted">
           <Globe className="size-3 shrink-0" aria-hidden />
-          Persian prompts automatically get RTL + Vazirmatn typography.
+          {t("generate.rtlHint")}
         </p>
 
         {isVision ? (
           <div className="mt-4 rounded-xl border border-dashed border-violet/40 bg-violet/5 p-4">
-            <Label hint="png · jpeg · webp · ≤ 2 MB">Reference screenshot</Label>
+            <Label hint={t("generate.image.hint")}>{t("generate.image.label")}</Label>
             {referenceImage ? (
               <div className="mt-2 flex items-center gap-3">
-                <img src={referenceImage} alt="Reference to imitate" className="h-24 w-40 rounded-lg border border-line object-cover" />
+                <img src={referenceImage} alt={t("generate.image.alt")} className="h-24 w-40 rounded-lg border border-line object-cover" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs">Image attached — the vision model reads its layout, palette and industry cues.</p>
+                  <p className="text-xs">{t("generate.image.attached")}</p>
                   <button
                     type="button"
                     className="mt-1.5 inline-flex items-center gap-1 text-2xs text-danger hover:underline"
                     onClick={() => { setReferenceImage(null); if (fileRef.current) fileRef.current.value = ""; }}
                   >
-                    <X className="size-3" /> Remove image
+                    <X className="size-3" /> {t("generate.image.remove")}
                   </button>
                 </div>
               </div>
@@ -97,7 +98,7 @@ export function BriefStep({
                 className="mt-2 flex w-full flex-col items-center gap-1.5 rounded-lg px-4 py-6 text-2xs text-ink-muted transition-colors hover:border-violet/60 hover:text-ink"
               >
                 <ImagePlus className="size-5 text-violet-soft" aria-hidden />
-                Drop a screenshot of a site you like — the pipeline imitates its structure and mood.
+                {t("generate.image.drop")}
               </button>
             )}
             <input
@@ -105,7 +106,7 @@ export function BriefStep({
               type="file"
               accept="image/png,image/jpeg,image/webp"
               className="sr-only"
-              aria-label="Reference screenshot"
+              aria-label={t("generate.image.label")}
               onChange={(e) => pickImage(e.target.files?.[0])}
             />
             {imageError ? <p className="mt-2 text-2xs text-danger">{imageError}</p> : null}
@@ -113,7 +114,7 @@ export function BriefStep({
         ) : null}
 
         <div className="mt-4">
-          <Label hint="click to fill">Examples</Label>
+          <Label hint={t("generate.examplesHint")}>{t("generate.examples")}</Label>
           <div className="flex flex-wrap gap-2">
             {EXAMPLE_PROMPTS.map((ex) => (
               <button
@@ -133,19 +134,19 @@ export function BriefStep({
 
       <Card className="grid gap-4 p-5 sm:grid-cols-2">
         <div>
-          <Label hint="credit cost shown per option">Mode</Label>
+          <Label hint={t("generate.modeHint")}>{t("generate.mode")}</Label>
           <Select value={genMode} onChange={(e) => onGenModeChange(e.target.value as GenerationMode)}>
             {MODE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
-                {opt.label} · {MODE_COSTS[opt.value]} cr
+                {t(opt.labelKey)} · {t("generate.creditsShort", { count: formatNumber(MODE_COSTS[opt.value]) })}
               </option>
             ))}
           </Select>
         </div>
         <div>
-          <Label hint="optional">Style direction</Label>
+          <Label hint={t("common.optional")}>{t("generate.styleDirection")}</Label>
           <Select value={styleDirection} onChange={(e) => onStyleDirectionChange(e.target.value)}>
-            <option value="auto">Auto — engine decides</option>
+            <option value="auto">{t("generate.styleAuto")}</option>
             {Object.entries(STYLE_DIRECTIONS).map(([key, def]) => (
               <option key={key} value={key}>{def.label}</option>
             ))}
@@ -156,30 +157,30 @@ export function BriefStep({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
-            <Badge tone="violet"><Coins className="size-3" aria-hidden /> {cost} credits per run</Badge>
-            <span className="text-xs text-ink-muted">{formatNumber(balance)} available</span>
+            <Badge tone="violet"><Coins className="size-3" aria-hidden /> {t("generate.creditsPerRun", { count: formatNumber(cost) })}</Badge>
+            <span className="text-xs text-ink-muted">{t("generate.available", { count: formatNumber(balance) })}</span>
           </div>
           {insufficient && !starLocked ? (
             <p className="text-xs text-warning">
-              Not enough credits for a {cost}-credit run — {cost - balance} more needed.
+              {t("generate.needMore", { cost: formatNumber(cost), missing: formatNumber(cost - balance) })}
             </p>
           ) : null}
           {starLocked ? (
             <p className="flex items-center gap-1.5 text-xs text-gold">
               <Star className="size-3.5 fill-gold/40" aria-hidden />
-              Your Free plan is one GitHub star away — verify below and {cost}+ credits land on the wallet instantly.
+              {t("generate.starLockedHint", { count: formatNumber(cost) })}
             </p>
           ) : null}
         </div>
         <Button size="lg" icon={<Sparkles className="size-4" />} disabled={!canRun} onClick={() => onRun(referenceImage)}>
-          Run generation
+          {t("generate.run")}
         </Button>
       </div>
 
       {starLocked ? <StarGateCard compact className="mt-2" /> : null}
       <p className="flex items-center gap-1.5 text-2xs text-ink-muted">
         <Wand2 className="size-3 shrink-0" aria-hidden />
-        The 10-stage pipeline runs live on the TEKA backend — every run is a real AI job you can inspect.
+        {t("generate.pipelineNote")}
       </p>
     </div>
   );

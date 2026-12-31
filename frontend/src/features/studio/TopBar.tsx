@@ -19,6 +19,7 @@ import { Badge, Skeleton, Tooltip } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/Modal";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { download, cn, relativeTime } from "@/lib/utils";
+import { useT, useLocale, t as translate, type MessageKey } from "@/i18n";
 import { VersionDiffModal } from "./VersionDiffModal";
 import { PublishDialog } from "./PublishDialog";
 import { errText, ZOOM_STEPS, type PushLog } from "./shared";
@@ -36,23 +37,23 @@ interface TopBarProps {
   onSave: () => void;
 }
 
-const DEVICES: { kind: DeviceKind; label: string; Icon: typeof Monitor }[] = [
-  { kind: "desktop", label: "Desktop", Icon: Monitor },
-  { kind: "tablet", label: "Tablet", Icon: Tablet },
-  { kind: "mobile", label: "Mobile", Icon: Smartphone },
+const DEVICES: { kind: DeviceKind; label: MessageKey; Icon: typeof Monitor }[] = [
+  { kind: "desktop", label: "studio.device.desktop", Icon: Monitor },
+  { kind: "tablet", label: "studio.device.tablet", Icon: Tablet },
+  { kind: "mobile", label: "studio.device.mobile", Icon: Smartphone },
 ];
 
-const DENSITIES: { value: Density; label: string; hint: string; Icon: typeof Rows3 }[] = [
-  { value: "compact", label: "Compact", hint: "More on screen", Icon: Rows2 },
-  { value: "comfortable", label: "Comfortable", hint: "Balanced spacing", Icon: Rows3 },
-  { value: "spacious", label: "Spacious", hint: "Room to breathe", Icon: Rows4 },
+const DENSITIES: { value: Density; label: MessageKey; hint: MessageKey; Icon: typeof Rows3 }[] = [
+  { value: "compact", label: "studio.density.compact", hint: "studio.density.compactHint", Icon: Rows2 },
+  { value: "comfortable", label: "studio.density.comfortable", hint: "studio.density.comfortableHint", Icon: Rows3 },
+  { value: "spacious", label: "studio.density.spacious", hint: "studio.density.spaciousHint", Icon: Rows4 },
 ];
 
 /** Applies a density and mirrors it to the account so it follows the user. */
 function applyDensity(density: Density): void {
   useUi.getState().setUiPrefs({ density });
   api.updateProfile({ ui_prefs: { density } }).catch(() => {
-    toast("info", "Density applied locally", "It will sync to your account when the server answers.");
+    toast("info", translate("studio.density.localTitle"), translate("studio.density.localBody"));
   });
 }
 
@@ -60,6 +61,8 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
   const navigate = useNavigate();
   const motionKit = useMotion();
   const projectId = useEditor((s) => s.projectId);
+  const t = useT();
+  const locale = useLocale();
   const projectName = useEditor((s) => s.projectName);
   const manifest = useEditor((s) => s.manifest);
   const dirty = useEditor((s) => s.dirty);
@@ -90,10 +93,10 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
     try {
       await api.updateProject(projectId, { name: next });
       useEditor.setState({ projectName: next });
-      toast("success", "Project renamed", next);
+      toast("success", t("project.renamed"), next);
       onLog(`rename project to "${next}"`, "success");
     } catch (err) {
-      toast("error", "Rename failed", errText(err));
+      toast("error", t("studio.renameFailed"), errText(err));
       onLog("rename project failed", "error");
     }
   };
@@ -121,10 +124,10 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
       const full = await api.restoreVersion(projectId, v.version);
       useEditor.getState().open(full.id, full.name, full.manifest);
       setVersions(null); // force a refetch next time the popover opens
-      toast("success", `Restored version ${v.version}`, "The canvas now reflects the restored manifest.");
+      toast("success", t("studio.restoredVersion", { version: v.version }), t("studio.restoredBody"));
       onLog(`restore version ${v.version}`, "success");
     } catch (err) {
-      toast("error", "Restore failed", errText(err));
+      toast("error", t("studio.restoreFailed"), errText(err));
       onLog(`restore version ${v.version} failed`, "error");
     } finally {
       setRestoring(null);
@@ -135,7 +138,7 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
   const exportPage = () => {
     if (!manifest) return;
     download("index.html", exportHtml(manifest));
-    toast("success", "Export ready", "index.html downloaded — a static single-file build.");
+    toast("success", t("studio.exportReady"), t("studio.exportBody"));
     onLog("export index.html", "success");
   };
 
@@ -143,7 +146,11 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
     <header className="tk-chrome tk-chrome-inset tk-hairline-glow relative z-20 flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
       {/* left: navigation, identity, dirty state */}
       <div className="flex min-w-0 items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={() => navigate("/app")} aria-label="Back to dashboard">
+        <Button variant="ghost" size="icon" onClick={() => {
+          const st = useEditor.getState();
+          if (st.dirty && !window.confirm(t("studio.leaveUnsaved"))) return;
+          navigate("/app");
+        }} aria-label={t("error.backToDashboard")}>
           <ArrowLeft className="size-4" />
         </Button>
         {editingName ? (
@@ -157,18 +164,18 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
               if (e.key === "Escape") setEditingName(false);
             }}
             className="h-8 w-44 rounded-md border border-violet/60 bg-bg-2 px-2 text-sm"
-            aria-label="Project name"
+            aria-label={t("project.nameLabel")}
           />
         ) : (
           <span className="flex min-w-0 items-center gap-1">
             <span
               className="max-w-52 truncate text-sm font-medium"
               onDoubleClick={startRename}
-              title="Double-click to rename"
+              title={t("studio.doubleClickRename")}
             >
               {projectName}
             </span>
-            <Button variant="ghost" size="icon" className="size-7" onClick={startRename} aria-label="Rename project">
+            <Button variant="ghost" size="icon" className="size-7" onClick={startRename} aria-label={t("project.rename")}>
               <Pencil className="size-3" />
             </Button>
           </span>
@@ -197,21 +204,21 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
             ) : (
               <span className={cn("size-1.5 rounded-full", dirty ? "animate-pulse bg-warning" : "bg-success")} />
             )}
-            {saving ? "Saving" : dirty ? "Unsaved" : "Saved"}
+            {saving ? t("studio.saving") : dirty ? t("studio.unsaved") : t("studio.saved")}
           </motion.span>
         </AnimatePresence>
-        {lastSavedAt ? <span className="hidden text-2xs text-ink-muted xl:inline">saved {relativeTime(lastSavedAt)}</span> : null}
+        {lastSavedAt ? <span className="hidden text-2xs text-ink-muted xl:inline">{t("studio.savedAt", { time: relativeTime(lastSavedAt, locale) })}</span> : null}
       </div>
 
       {/* center: device switcher + zoom */}
       <div className="mx-auto flex items-center gap-2">
-        <div className="tk-segment flex items-center rounded-lg p-0.5" role="group" aria-label="Preview device">
+        <div className="tk-segment flex items-center rounded-lg p-0.5" role="group" aria-label={t("studio.previewDevice")}>
           {DEVICES.map(({ kind, label, Icon }) => (
             <button
               key={kind}
               type="button"
               onClick={() => useEditor.getState().setDevice(kind)}
-              aria-label={label}
+              aria-label={t(label)}
               aria-pressed={device === kind}
               className={cn(
                 "relative grid size-8 place-items-center rounded-md transition-colors",
@@ -233,7 +240,7 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
           value={String(zoom)}
           onChange={(e) => useEditor.getState().setZoom(Number(e.target.value))}
           className="h-8 w-[4.5rem] text-xs"
-          aria-label="Canvas zoom"
+          aria-label={t("studio.canvasZoom")}
         >
           {ZOOM_STEPS.map((z) => (
             <option key={z} value={String(z)}>{Math.round(z * 100)}%</option>
@@ -247,7 +254,7 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
             </Button>
           )}
           items={DENSITIES.map((d) => ({
-            label: `${d.label} — ${d.hint}`,
+            label: `${t(d.label)} — ${t(d.hint)}`,
             icon: d.value === density ? <Check className="size-3.5 text-violet-soft" /> : <d.Icon className="size-3.5" />,
             onSelect: () => applyDensity(d.value),
           }))}
@@ -256,48 +263,48 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
 
       {/* right: history, actions */}
       <div className="flex items-center gap-1">
-        <Tooltip label="Replay animations">
-          <Button variant="ghost" size="icon" onClick={play} aria-label="Play animations">
+        <Tooltip label={t("studio.replayAnimations")}>
+          <Button variant="ghost" size="icon" onClick={play} aria-label={t("studio.replayAnimations")}>
             <Play className="size-4" />
           </Button>
         </Tooltip>
         <Tooltip label="Undo (Ctrl+Z)">
-          <Button variant="ghost" size="icon" disabled={pastCount === 0} onClick={() => useEditor.getState().undo()} aria-label="Undo">
+          <Button variant="ghost" size="icon" disabled={pastCount === 0} onClick={() => useEditor.getState().undo()} aria-label={t("studio.undo")}>
             <Undo2 className="size-4" />
           </Button>
         </Tooltip>
         <Tooltip label="Redo (Ctrl+Shift+Z)">
-          <Button variant="ghost" size="icon" disabled={futureCount === 0} onClick={() => useEditor.getState().redo()} aria-label="Redo">
+          <Button variant="ghost" size="icon" disabled={futureCount === 0} onClick={() => useEditor.getState().redo()} aria-label={t("studio.redo")}>
             <Redo2 className="size-4" />
           </Button>
         </Tooltip>
 
         <div className="relative">
           <Button variant="ghost" size="sm" onClick={toggleHistory} icon={<History className="size-3.5" />}>
-            History
+            {t("studio.history")}
           </Button>
           {historyOpen ? (
             <>
               <div className="fixed inset-0 z-30" onClick={() => setHistoryOpen(false)} />
               <div className="absolute end-0 top-full z-40 mt-1.5 w-80 origin-top animate-scale-in overflow-hidden tk-panel shadow-e3">
-                <p className="border-b border-line px-3 py-2 text-2xs font-semibold uppercase tracking-wider text-ink-muted">Versions</p>
+                <p className="border-b border-line px-3 py-2 text-2xs font-semibold uppercase tracking-wider text-ink-muted">{t("studio.versions")}</p>
                 <div className="max-h-72 overflow-y-auto p-1.5">
                   {versionsLoading ? (
                     <div className="space-y-2 p-2"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-full" /></div>
                   ) : versionsError ? (
                     <p className="p-3 text-xs text-danger">{versionsError}</p>
                   ) : !versions || versions.length === 0 ? (
-                    <p className="p-3 text-xs text-ink-muted">No versions yet — press Save to record one.</p>
+                    <p className="p-3 text-xs text-ink-muted">{t("studio.noVersions")}</p>
                   ) : (
                     versions.map((v) => (
                       <div key={v.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-2/60">
                         <span className="rounded bg-violet/15 px-1.5 py-0.5 font-mono text-2xs text-violet-soft">v{v.version}</span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs">{v.message ?? "Manual save"}</span>
+                          <span className="block truncate text-xs">{v.message ?? t("studio.manualSave")}</span>
                           <span className="block text-2xs text-ink-muted">{relativeTime(v.created_at)}</span>
                         </span>
-                        <Tooltip label="Compare with canvas">
-                          <Button variant="ghost" size="icon" className="size-7" onClick={() => setDiffVersion(v)} aria-label={`Compare version ${v.version}`}>
+                        <Tooltip label={t("studio.compareWithCanvas")}>
+                          <Button variant="ghost" size="icon" className="size-7" onClick={() => setDiffVersion(v)} aria-label={t("studio.compareVersion", { version: v.version })}>
                             <GitCompare className="size-3.5" />
                           </Button>
                         </Tooltip>
@@ -320,10 +327,10 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
         </div>
 
         <Button variant="ghost" size="sm" onClick={() => setPublishOpen(true)} icon={<CloudUpload className="size-3.5" />}>
-          <span className="hidden lg:inline">Publish</span>
+          <span className="hidden lg:inline">{t("studio.publish")}</span>
         </Button>
         <Button variant="ghost" size="sm" onClick={exportPage} icon={<Download className="size-3.5" />}>
-          <span className="hidden lg:inline">Export</span>
+          <span className="hidden lg:inline">{t("studio.export")}</span>
         </Button>
         <Button
           variant={aiOpen ? "subtle" : "ghost"}
@@ -341,7 +348,7 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
           icon={<Bot className="size-3.5" />}
           aria-pressed={copilotOpen}
         >
-          <span className="hidden lg:inline">Copilot</span>
+          <span className="hidden lg:inline">{t("studio.copilot")}</span>
         </Button>
         <Button
           variant={codeOpen ? "subtle" : "ghost"}
@@ -350,7 +357,7 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
           icon={<Code2 className="size-3.5" />}
           aria-pressed={codeOpen}
         >
-          <span className="hidden lg:inline">Code</span>
+          <span className="hidden lg:inline">{t("studio.code")}</span>
         </Button>
         <Button variant="primary" size="sm" loading={saving} onClick={onSave} icon={<Save className="size-3.5" />}>
           Save
@@ -362,8 +369,8 @@ export default function TopBar({ frameRef, codeOpen, onToggleCode, copilotOpen, 
         onClose={() => setConfirmRestore(null)}
         onConfirm={() => { if (confirmRestore) void restore(confirmRestore); }}
         title={confirmRestore ? `Restore version ${confirmRestore.version}?` : "Restore version?"}
-        description="The canvas will be replaced by this version's manifest. Unsaved changes in the current session are discarded."
-        confirmLabel="Restore"
+        description={t("studio.restoreConfirmBody")}
+        confirmLabel={t("studio.restore")}
         tone="primary"
       />
       <VersionDiffModal version={diffVersion} onClose={() => setDiffVersion(null)} />

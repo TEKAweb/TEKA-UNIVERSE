@@ -11,6 +11,7 @@ import { Badge, EmptyState, Skeleton } from "@/components/ui/primitives";
 import { Tabs } from "@/components/ui/Tabs";
 import { cn, relativeTime } from "@/lib/utils";
 import { errText, type PushLog, type StudioLogEntry } from "./shared";
+import { useT } from "@/i18n";
 
 type PanelTab = "console" | "timeline" | "ai";
 
@@ -23,6 +24,7 @@ const STATUS_TONE: Record<GenerationRun["status"], "success" | "danger" | "cyber
 };
 
 function AiActivity() {
+  const t = useT();
   const [runs, setRuns] = useState<GenerationRun[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -53,9 +55,9 @@ function AiActivity() {
     return (
       <EmptyState
         icon={<Sparkles className="size-5" />}
-        title="No generations yet"
-        description="Run one from Generate — AI activity for this workspace shows up here (latest 5)."
-        action={<Link to="/generate" className="inline-flex h-8 items-center rounded-md border border-line px-3 text-xs text-ink transition-colors hover:bg-surface-2">Open Generate</Link>}
+        title={t("studio.noGenerations")}
+        description={t("studio.noGenerationsBody")}
+        action={<Link to="/generate" className="inline-flex h-8 items-center rounded-md border border-line px-3 text-xs text-ink transition-colors hover:bg-surface-2">{t("studio.openGenerate")}</Link>}
       />
     );
   }
@@ -82,6 +84,7 @@ export default function BottomPanel({
   frameRef: RefObject<HTMLIFrameElement>;
   onLog: PushLog;
 }) {
+  const t = useT();
   const manifest = useEditor((s) => s.manifest);
   const activePageId = useEditor((s) => s.activePageId);
   const selectedId = useEditor((s) => s.selectedId);
@@ -111,9 +114,9 @@ export default function BottomPanel({
         <Tabs
           compact
           tabs={[
-            { id: "console", label: "Console" },
-            { id: "timeline", label: "Timeline" },
-            { id: "ai", label: "AI activity" },
+            { id: "console", label: t("studio.console") },
+            { id: "timeline", label: t("studio.timeline") },
+            { id: "ai", label: t("studio.aiActivity") },
           ]}
           active={tab}
           onChange={(id) => setTab(id as PanelTab)}
@@ -127,7 +130,7 @@ export default function BottomPanel({
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
-            aria-label={collapsed ? "Expand bottom panel" : "Collapse bottom panel"}
+            aria-label={collapsed ? t("studio.expandPanel") : t("studio.collapsePanel")}
             className="grid size-6 place-items-center rounded text-ink-muted transition-transform duration-300 hover:text-ink"
           >
             {collapsed ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
@@ -180,7 +183,7 @@ export default function BottomPanel({
                 })}
               </div>
             ) : (
-              <p className="p-3 text-xs text-ink-muted">This page has no blocks yet — the timeline maps blocks to their motion presets.</p>
+              <p className="p-3 text-xs text-ink-muted">{t("studio.noBlocksTimeline")}</p>
             )
           ) : null}
 
