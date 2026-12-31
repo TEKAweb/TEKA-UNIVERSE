@@ -5,7 +5,7 @@ import { Router } from "express";
 import rateLimit from "./ratelimit.js";
 import { authenticate } from "./auth.js";
 import {
-  db, getPlan, pushActivity, chargeCredits, withTransaction,
+  db, getPlan, pushActivity, chargeCredits, withTransaction, IS_PG,
 } from "./db.js";
 import { ah, newId, newToken, nowIso, slugify } from "./util.js";
 import { projectShape, versionShape, paginate } from "./resources.js";
@@ -121,7 +121,9 @@ export function projectRoutes() {
       "UPDATE projects SET name = ?, description = ?, category = ?, status = ?, manifest = ?, theme_direction = ?, pinned = ?, updated_at = ? WHERE id = ?",
       [next.name, next.description, next.category, next.status, next.manifest, next.theme_direction, next.pinned, nowIso(), row.id],
     );
-    await pushActivity(req.user.id, "project.updated", "project", row.id, { name: next.name });
+    /* autosave writes come from the Studio canvas every few seconds while the
+       user edits — they persist the work but must not flood the activity log */
+    if (body.autosave !== true) await pushActivity(req.user.id, "project.updated", "project", row.id, { name: next.name });
     res.json(projectShape(await db.get("SELECT * FROM projects WHERE id = ?", [row.id])));
   }));
 
@@ -181,6 +183,7 @@ export function projectRoutes() {
     const errs = validateManifest(manifest);
     if (errs.length) return res.status(422).json({ message: `Invalid manifest: ${errs[0]}`, code: "invalid_manifest" });
     const created = await withTransaction(async () => {
+      await lockProjectForVersions(row.id);
       const last = await db.get("SELECT MAX(version) AS v FROM project_versions WHERE project_id = ?", [row.id]);
       const version = Number(last?.v ?? 0) + 1;
       await db.run(
@@ -220,6 +223,7 @@ export function projectRoutes() {
     if (!v) return res.status(404).json({ message: "Version not found.", code: "not_found" });
     const manifest = JSON.parse(v.manifest);
     await withTransaction(async () => {
+      await lockProjectForVersions(row.id);
       await db.run(
         "UPDATE projects SET manifest = ?, theme_direction = ?, updated_at = ? WHERE id = ?",
         [v.manifest, manifest.theme?.direction ?? row.theme_direction, nowIso(), row.id],
@@ -243,6 +247,15 @@ const transition = ah(async (req, res, status) => {
   await db.run("UPDATE projects SET status = ?, updated_at = ? WHERE id = ?", [status, nowIso(), row.id]);
   res.json(projectShape(await db.get("SELECT * FROM projects WHERE id = ?", [row.id])));
 });
+
+/** Serializes version-number allocation per project: two saves racing on the
+ *  same project (autosave + manual save, two tabs, a retry) would otherwise
+ *  compute the same MAX(version)+1 and one of them would fail on the
+ *  UNIQUE(project_id, version) constraint. PostgreSQL takes a row lock for the
+ *  rest of the transaction; SQLite is already serialized by the store queue. */
+async function lockProjectForVersions(projectId) {
+  await db.get(`SELECT id FROM projects WHERE id = ?${IS_PG ? " FOR UPDATE" : ""}`, [projectId]);
+}
 
 export async function planQuota(userId) {
   const sub = await db.get("SELECT * FROM subscriptions WHERE user_id = ?", [userId]);
