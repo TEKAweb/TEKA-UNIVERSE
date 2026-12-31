@@ -16,6 +16,7 @@ import { t } from "@/i18n";
 const DashboardPage = lazy(() => import("@/features/dashboard/DashboardPage"));
 const GeneratePage = lazy(() => import("@/features/generate/GeneratePage"));
 const StudioPage = lazy(() => import("@/features/studio/StudioPage"));
+const RecoveryPage = lazy(() => import("@/features/auth/RecoveryPage"));
 const MotionLabPage = lazy(() => import("@/features/motion-lab/MotionLabPage"));
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
 const AdminPage = lazy(() => import("@/features/admin/AdminPage").then((m) => ({ default: m.AdminPage })));
@@ -61,6 +62,8 @@ export function AppRoutes() {
       <Route path="/" element={<LandingPage />} />
       <Route path="/auth" element={<AuthPage />} />
       <Route path="/auth/github/complete" element={<GithubCompletePage />} />
+      <Route path="/reset-password" element={<RecoveryPage mode="reset" />} />
+      <Route path="/verify-email" element={<RecoveryPage mode="verify" />} />
       {/* ZarinPal redirects here — public, because the gateway cannot send our session */}
       <Route path="/payment/success" element={<PaymentSuccessPage />} />
       <Route path="/payment/failed" element={<PaymentFailedPage />} />

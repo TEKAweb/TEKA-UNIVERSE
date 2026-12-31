@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Copy, Eye, EyeOff, Layers, Lock, Plus, Trash2, Unlock, ArrowDownToLine, ArrowUpToLine, CopyPlus, Maximize2 } from "lucide-react";
-import { blockMeta, findPage, type BlockType } from "@/lib/manifest";
-import { manifestToHtml } from "@/lib/manifestToHtml";
+import { Copy, Eye, EyeOff, IndentDecrease, IndentIncrease, Layers, Lock, Plus, Trash2, Unlock, ArrowDownToLine, ArrowUpToLine, CopyPlus, Maximize2 } from "lucide-react";
+import { blockMeta, findPage, flattenPage, type Block, type BlockType } from "@/lib/manifest";
+import { renderPage, instanceNodeId } from "@/lib/manifestToHtml";
+import { resolveNodeRef } from "@/lib/tree";
 import { DEVICE_WIDTH, useEditor, type DeviceKind } from "@/stores/editor";
 import { useMotion } from "@/design-system/motion";
 import { Button } from "@/components/ui/Button";
@@ -68,15 +69,33 @@ export default function CanvasStage({ frameRef, onLog }: CanvasStageProps) {
     return () => ro.disconnect();
   }, []);
 
-  const page = useMemo(
-    () => (manifest && activePageId ? findPage(manifest, activePageId) : undefined),
-    [manifest, activePageId],
-  );
+  const editingComponentId = useEditor((s) => s.editingComponentId);
+
+  /* The canvas shows the active page, or — while a component definition is
+     being edited — the definition root as a one-node document. */
+  const page = useMemo(() => {
+    if (!manifest) return undefined;
+    if (editingComponentId) {
+      const def = manifest.components?.find((c) => c.id === editingComponentId);
+      return def ? { id: `component:${def.id}`, name: def.name, path: "", blocks: [def.root] } : undefined;
+    }
+    return activePageId ? findPage(manifest, activePageId) : undefined;
+  }, [manifest, activePageId, editingComponentId]);
 
   const srcDoc = useMemo(() => {
-    if (!manifest || !activePageId) return "";
-    return manifestToHtml(manifest, activePageId, { mode: "interactive", selectedId, selectedIds });
-  }, [manifest, activePageId, selectedId, selectedIds]);
+    if (!manifest || !page) return "";
+    return renderPage(page, manifest, { mode: "interactive", selectedId, selectedIds });
+  }, [manifest, page, selectedId, selectedIds]);
+
+  /* breadcrumb of the selection: root → … → node (instance nodes show their component) */
+  const crumbs = useMemo(() => {
+    if (!manifest || !selectedId) return [];
+    const ref = resolveNodeRef(manifest, selectedId);
+    if (!ref) return [];
+    const label = (b: Block) => b.name || blockLabel(b.type);
+    if (ref.kind === "instance-node") return [{ id: ref.instance.id, label: label(ref.instance) }, ...ref.defAncestors.map((a) => ({ id: instanceNodeId(ref.instance.id, a.id), label: label(a) })), { id: selectedId, label: label(ref.defNode) }];
+    return [...ref.ancestors, ref.node].map((b) => ({ id: b.id, label: label(b) }));
+  }, [manifest, selectedId]);
 
   /* Canvas bridge — inbound events from the iframe (source === "teka-canvas"). */
   useEffect(() => {
@@ -223,6 +242,8 @@ export default function CanvasStage({ frameRef, onLog }: CanvasStageProps) {
     { label: t("studio.copy"), icon: <Copy className="size-3.5" />, onSelect: () => ctx.id && useEditor.getState().select(ctx.id) && useEditor.getState().copySelected() },
     { label: t("studio.bringForward"), icon: <ArrowUpToLine className="size-3.5" />, onSelect: () => ctx.id && useEditor.getState().nudgeBlock(ctx.id, -1) },
     { label: t("studio.sendBackward"), icon: <ArrowDownToLine className="size-3.5" />, onSelect: () => ctx.id && useEditor.getState().nudgeBlock(ctx.id, 1) },
+    { label: t("studio.moveInto"), icon: <IndentIncrease className="size-3.5" />, onSelect: () => ctx.id && useEditor.getState().keyboardMove(ctx.id, useEditor.getState().manifest?.theme.dir === "rtl" ? "ArrowRight" : "ArrowLeft") },
+    { label: t("studio.moveOut"), icon: <IndentDecrease className="size-3.5" />, onSelect: () => ctx.id && useEditor.getState().keyboardMove(ctx.id, useEditor.getState().manifest?.theme.dir === "rtl" ? "ArrowLeft" : "ArrowRight") },
     ...(ctxBlock ? [{
       label: ctxBlock.locked ? t("studio.unlock") : t("studio.lock"),
       icon: ctxBlock.locked ? <Unlock className="size-3.5" /> : <Lock className="size-3.5" />,
@@ -293,6 +314,18 @@ export default function CanvasStage({ frameRef, onLog }: CanvasStageProps) {
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* breadcrumb — always mirrors the current selection */}
+      <div className="flex h-7 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line/60 px-2 text-2xs text-ink-muted" aria-label={t("studio.breadcrumb")} role="navigation">
+        <span className="shrink-0">{editingComponentId ? t("studio.tab.components") : (page?.name ?? "")}</span>
+        {crumbs.map((c, i) => (
+          <span key={c.id} className="flex shrink-0 items-center gap-0.5">
+            <span aria-hidden className="opacity-50">/</span>
+            {i === crumbs.length - 1
+              ? <span className="max-w-[10rem] truncate text-ink">{c.label}</span>
+              : <button type="button" onClick={() => useEditor.getState().select(c.id)} className="max-w-[10rem] truncate rounded px-1 hover:bg-surface-2 hover:text-ink">{c.label}</button>}
+          </span>
+        ))}
+      </div>
       <div ref={hostRef} className={cn("relative min-h-0 flex-1 overflow-auto", showGrid && "tk-canvas-grid")}>
         <div aria-hidden className="tk-canvas-vignette pointer-events-none absolute inset-0" />
 
@@ -311,7 +344,7 @@ export default function CanvasStage({ frameRef, onLog }: CanvasStageProps) {
               }
             />
           </div>
-        ) : page && page.blocks.length === 0 ? (
+        ) : page && flattenPage(page).length === 0 ? (
           <div className="relative grid min-h-full place-items-center px-6">
             <EmptyState
               icon={<Layers className="size-5" />}

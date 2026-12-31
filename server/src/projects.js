@@ -9,7 +9,7 @@ import {
 } from "./db.js";
 import { ah, newId, newToken, nowIso, slugify } from "./util.js";
 import { projectShape, versionShape, paginate } from "./resources.js";
-import { validateManifest } from "../dist/shared.mjs";
+import { normalizeManifest, validateManifest } from "../dist/shared.mjs";
 
 const CATEGORIES = ["website", "landing", "portfolio", "shop", "dashboard", "blog", "other"];
 
@@ -63,7 +63,9 @@ export function projectRoutes() {
         code: "quota_exceeded",
       });
     }
-    const manifest = body.manifest ?? null;
+    // v5 document engine: stored manifests are normalized (lossless, idempotent) so every
+    // document — including flat pre-v5 ones — has the tree invariants the editor relies on
+    const manifest = body.manifest ? normalizeManifest(body.manifest) : null;
     if (manifest) {
       const errs = validateManifest(manifest);
       if (errs.length) return res.status(422).json({ message: `Invalid manifest: ${errs[0]}`, code: "invalid_manifest" });
@@ -104,6 +106,7 @@ export function projectRoutes() {
     if (!row) return;
     const body = req.body ?? {};
     if (body.manifest !== undefined) {
+      if (body.manifest) body.manifest = normalizeManifest(body.manifest);
       const errs = validateManifest(body.manifest);
       if (errs.length) return res.status(422).json({ message: `Invalid manifest: ${errs[0]}`, code: "invalid_manifest" });
     }
@@ -178,7 +181,7 @@ export function projectRoutes() {
   r.post("/:id/versions", rateLimit(), ah(async (req, res) => {
     const row = await findOwned(req, res);
     if (!row) return;
-    const manifest = req.body?.manifest;
+    const manifest = req.body?.manifest ? normalizeManifest(req.body.manifest) : null;
     if (!manifest) return res.status(422).json({ message: "manifest is required.", code: "validation_failed" });
     const errs = validateManifest(manifest);
     if (errs.length) return res.status(422).json({ message: `Invalid manifest: ${errs[0]}`, code: "invalid_manifest" });

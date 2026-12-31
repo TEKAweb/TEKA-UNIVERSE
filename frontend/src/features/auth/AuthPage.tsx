@@ -5,7 +5,7 @@ import { ArrowLeft, Check, Eye, EyeOff, Languages } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/primitives";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { toast } from "@/stores/toast";
@@ -119,6 +119,10 @@ export default function AuthPage() {
   const [confirm, setConfirm] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /* password recovery: email-only form; the API answers the same way whether or not the account exists */
+  const [forgot, setForgot] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
+  const [forgotBusy, setForgotBusy] = useState(false);
 
   /* the i18n store owns <html lang dir> and the stored preference */
   const tr = useCallback((key: string) => landing(lang, key), [lang]);
@@ -136,6 +140,22 @@ export default function AuthPage() {
     },
     [],
   );
+
+  const onForgot = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
+    e.preventDefault();
+    setError(null);
+    setForgotBusy(true);
+    try {
+      const r = await api.forgotPassword(email.trim());
+      setForgotSent(true);
+      setError(null);
+      void r;
+    } catch (err) {
+      setError(localizedError(err as ApiError, lang));
+    } finally {
+      setForgotBusy(false);
+    }
+  };
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
@@ -306,6 +326,20 @@ export default function AuthPage() {
                     : landing(lang, "auth.subtitleUp")}
                 </p>
 
+                {forgot ? (
+                  <form className="mt-6 space-y-4" onSubmit={onForgot}>
+                    <div>
+                      <Label>{tr("auth.email")}</Label>
+                      <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required dir="ltr" />
+                    </div>
+                    {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
+                    <Button type="submit" variant="primary" className="w-full" loading={forgotBusy} disabled={forgotSent}>{tr("auth.forgot.submit")}</Button>
+                    {forgotSent ? <p role="status" className="text-xs text-success">{tr("auth.forgot.sent")}</p> : null}
+                    <button type="button" onClick={() => { setForgot(false); setForgotSent(false); setError(null); }} className="text-xs text-ink-muted hover:text-ink hover:underline">
+                      {tr("auth.backToSignIn")}
+                    </button>
+                  </form>
+                ) : (
                 <form className="mt-6 space-y-4" onSubmit={onSubmit}>
                   {tab === "signup" ? (
                     <div>
@@ -385,7 +419,13 @@ export default function AuthPage() {
                   <Button type="submit" className="w-full" size="lg" loading={loading}>
                     {tab === "signin" ? tr("auth.submitIn") : tr("auth.submitUp")}
                   </Button>
+                  {tab === "signin" ? (
+                    <button type="button" onClick={() => { setForgot(true); setForgotSent(false); setError(null); }} className="text-xs text-violet-soft hover:underline">
+                      {tr("auth.forgot.link")}
+                    </button>
+                  ) : null}
                 </form>
+                )}
               </motion.div>
             </AnimatePresence>
 

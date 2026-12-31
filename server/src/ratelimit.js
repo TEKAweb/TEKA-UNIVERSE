@@ -17,6 +17,11 @@ import { ah } from "./util.js";
 
 const WINDOW_MS = 60_000;
 const LIMITS = { general: 240, auth: 15, generation: 10, star: 5, admin: 120, payment: 20, paymentVerify: 60, contact: 30 };
+/* Deployment knob: scales every window (e.g. "2" doubles the requests allowed
+   per minute). Used by the test suite to exercise flows that make many auth
+   calls from one address; defaults to the hardened values above. */
+const MULTIPLIER = Math.max(1, Number(process.env.TEKA_RATE_LIMIT_MULTIPLIER) || 1);
+const limitFor = (kind) => Math.round((LIMITS[kind] ?? LIMITS.general) * MULTIPLIER);
 
 /* in-process fallback store — used only when the durable store throws */
 const memory = new Map();
@@ -65,7 +70,7 @@ function hitMemory(key, now) {
 }
 
 export default function rateLimit(kind = "general") {
-  const limit = LIMITS[kind] ?? LIMITS.general;
+  const limit = limitFor(kind);
   return ah(async (req, res, next) => {
     const ip = req.ip ?? req.socket?.remoteAddress ?? "unknown";
     const key = `${kind}:${ip}`;

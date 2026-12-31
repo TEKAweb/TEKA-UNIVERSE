@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardCopy, Download, RefreshCw, Save } from "lucide-react";
-import { findPage } from "@/lib/manifest";
+import { findPage, flattenPage } from "@/lib/manifest";
+import { Modal } from "@/components/ui/Modal";
 import { manifestToHtml } from "@/lib/manifestToHtml";
 import { useEditor } from "@/stores/editor";
 import { toast } from "@/stores/toast";
@@ -69,63 +70,62 @@ export default function CodeView({ onLog }: { onLog: PushLog }) {
      data-teka-id: explicit data-teka-id (interactive HTML), the .anim-<id>
      class emitted for animated blocks, and — when the element count still
      matches the manifest — positional mapping of body children. */
-  const syncFromCode = () => {
+  /* Round-trip plan: read text edits from the code, group them per node. Nothing is
+     applied here — the user sees the plan and applies it explicitly. Structural
+     changes (added / removed elements) are reported, never imported (see note). */
+  type Plan = { edits: { id: string; patch: Record<string, string> }[]; fields: number; touched: number; missing: string[]; unknown: string[]; structural: boolean; error?: string };
+  const planFromCode = (): Plan => {
     const st = useEditor.getState();
-    if (!st.manifest || !st.activePageId) return;
+    if (!st.manifest || !st.activePageId) return { edits: [], fields: 0, touched: 0, missing: [], unknown: [], structural: false, error: "no-open-page" };
     const targetPage = findPage(st.manifest, st.activePageId);
-    if (!targetPage) return;
-
+    if (!targetPage) return { edits: [], fields: 0, touched: 0, missing: [], unknown: [], structural: false, error: "no-open-page" };
     const doc = new DOMParser().parseFromString(code, "text/html");
     const bodyChildren = Array.from(doc.body.children).filter(
       (el): el is HTMLElement => el instanceof HTMLElement && el.tagName !== "SCRIPT" && el.tagName !== "STYLE",
     );
-    const positional = bodyChildren.length === targetPage.blocks.length ? bodyChildren : null;
-    /* Structural edits (added / removed / reordered elements) are not re-imported —
-       the manifest only takes text. In that case the editor keeps the user's code
-       (marked as unsynced) instead of being replaced by the canonical render. */
-    const structural = bodyChildren.length !== targetPage.blocks.length;
-
-    let edits = 0;
-    let touched = 0;
-    let missing = 0;
-    targetPage.blocks.forEach((b, index) => {
-      const el =
-        doc.body.querySelector<HTMLElement>(`[data-teka-id="${b.id}"]`) ??
-        doc.body.querySelector<HTMLElement>(`.anim-${b.id}`) ??
-        positional?.[index] ??
-        null;
-      if (!el) {
-        missing += 1;
-        return;
-      }
+    const roots = targetPage.blocks;
+    const positional = bodyChildren.length === roots.length ? bodyChildren : null;
+    const nodes = flattenPage(targetPage);
+    const codeIds = new Set(Array.from(doc.body.querySelectorAll("[data-teka-id]")).map((el) => el.getAttribute("data-teka-id") ?? ""));
+    const known = new Set(nodes.map((n) => n.id));
+    const unknown = [...codeIds].filter((id) => !known.has(id));
+    const missing = nodes.filter((n) => codeIds.size > 0 && !codeIds.has(n.id)).map((n) => n.id);
+    const edits: { id: string; patch: Record<string, string> }[] = [];
+    let fields = 0;
+    roots.forEach((b, index) => {
+      const el = doc.body.querySelector<HTMLElement>(`[data-teka-id="${b.id}"]`) ?? doc.body.querySelector<HTMLElement>(`.anim-${b.id}`) ?? positional?.[index] ?? null;
+      if (!el) return;
       const patch: Record<string, string> = {};
       el.querySelectorAll("[data-teka-text]").forEach((node) => {
         const field = node.getAttribute("data-teka-text");
         if (!field) return;
         patch[field] = (node.textContent ?? "").trim();
       });
-      const keys = Object.keys(patch);
-      if (keys.length > 0) {
-        st.updateProps(b.id, patch); // one commit per block, not per field
-        edits += keys.length;
-        touched += 1;
-      }
+      if (Object.keys(patch).length) { edits.push({ id: b.id, patch }); fields += Object.keys(patch).length; }
     });
+    // nested nodes are matched by their own id (static mode stamps every node)
+    nodes.forEach((n) => {
+      if (n.id === roots.find((r) => r.id === n.id)?.id) return;
+      const el = doc.body.querySelector<HTMLElement>(`[data-teka-id="${n.id}"]`);
+      if (!el) return;
+      const patch: Record<string, string> = {};
+      el.querySelectorAll("[data-teka-text]").forEach((node) => { const f = node.getAttribute("data-teka-text"); if (f) patch[f] = (node.textContent ?? "").trim(); });
+      if (Object.keys(patch).length) { edits.push({ id: n.id, patch }); fields += Object.keys(patch).length; }
+    });
+    const structural = bodyChildren.length !== roots.length || unknown.length > 0 || missing.length > 0;
+    return { edits, fields, touched: edits.length, missing, unknown, structural };
+  };
 
-    if (missing > 0) {
-      toast("info", t("studio.code.blocksRemoved", { count: missing }), t("studio.code.structuralNote"));
-      onLog(`code sync — ${missing} block(s) missing in HTML, manifest kept`, "warn");
-    }
-    if (!structural && missing === 0) {
-      seededRef.current = code;
-      setStale(false);
-    }
-    toast(
-      edits > 0 ? "success" : "info",
-      `Synced ${edits} text edit${edits === 1 ? "" : "s"} from code`,
-      touched > 0 ? `${touched} block${touched === 1 ? "" : "s"} updated in the manifest.` : undefined,
-    );
-    onLog(`code sync — ${edits} text edit(s) across ${touched} block(s)`, edits > 0 ? "success" : "info");
+  const [plan, setPlan] = useState<Plan | null>(null);
+
+  const applyPlan = () => {
+    if (!plan) return;
+    const applied = useEditor.getState().applyTextEdits(plan.edits);
+    seededRef.current = code;
+    setStale(false);
+    toast(applied > 0 ? "success" : "info", t("studio.code.synced", { edits: applied }), applied > 0 ? t("studio.code.syncedBlocks", { blocks: plan.touched }) : undefined);
+    onLog(`code apply — ${applied} text field(s) across ${plan.touched} node(s)`, applied > 0 ? "success" : "info");
+    setPlan(null);
   };
 
   const copy = async () => {
@@ -144,7 +144,7 @@ export default function CodeView({ onLog }: { onLog: PushLog }) {
         <span className="text-2xs text-ink-muted/70">{t("studio.code.staticRender")} · {page?.name ?? t("studio.code.page")}</span>
         {dirty ? <span className="rounded-full bg-warning/15 px-2 py-0.5 text-2xs text-warning">{t("studio.code.unsynced")}</span> : null}
         <div className="ms-auto flex items-center gap-1.5">
-          <Button variant="primary" size="sm" icon={<Save className="size-3.5" />} onClick={syncFromCode} disabled={!dirty}>
+          <Button variant="primary" size="sm" icon={<Save className="size-3.5" />} onClick={() => setPlan(planFromCode())} disabled={!dirty}>
             {t("studio.code.save")}
           </Button>
           <Button variant="outline" size="sm" icon={<ClipboardCopy className="size-3.5" />} onClick={() => void copy()}>
@@ -186,6 +186,36 @@ export default function CodeView({ onLog }: { onLog: PushLog }) {
       </div>
 
       <p className="border-t border-line px-3 py-1.5 text-2xs leading-relaxed text-ink-muted">{t("studio.code.roundTripNote")}</p>
+
+      {/* explicit preview / apply: nothing touches the document until "Apply" */}
+      <Modal open={plan !== null} onClose={() => setPlan(null)} title={t("studio.code.previewTitle")} size="sm"
+        footer={(
+          <div className="flex gap-2">
+            <Button variant="ghost" size="sm" className="flex-1" onClick={() => setPlan(null)}>{t("common.cancel")}</Button>
+            <Button variant="primary" size="sm" className="flex-1" disabled={!plan || plan.fields === 0} onClick={applyPlan}>{t("studio.code.applyPlan", { count: plan?.fields ?? 0 })}</Button>
+          </div>
+        )}
+      >
+        {plan ? (
+          <div className="space-y-2 text-xs">
+            <p className="text-ink">{t("studio.code.previewSummary", { fields: plan.fields, nodes: plan.touched })}</p>
+            {plan.structural ? (
+              <div className="rounded-lg border border-warning/40 bg-warning/10 p-2 text-warning">
+                <p className="font-medium">{t("studio.code.structuralTitle")}</p>
+                {plan.unknown.length ? <p>{t("studio.code.unknownIds", { count: plan.unknown.length })}</p> : null}
+                {plan.missing.length ? <p>{t("studio.code.missingIds", { count: plan.missing.length })}</p> : null}
+                <p className="mt-1 opacity-90">{t("studio.code.structuralNote")}</p>
+              </div>
+            ) : null}
+            {!plan.structural && plan.fields === 0 ? <p className="text-ink-muted">{t("studio.code.nothingToApply")}</p> : null}
+            <ul className="max-h-48 space-y-1 overflow-y-auto">
+              {plan.edits.flatMap((e) => Object.entries(e.patch).map(([field, value]) => (
+                <li key={`${e.id}:${field}`} className="flex gap-2"><code className="shrink-0 rounded bg-bg-2 px-1 font-mono text-2xs text-ink-muted" dir="ltr">{field}</code><span className="min-w-0 flex-1 truncate text-ink" dir="auto">{value}</span></li>
+              )))}
+            </ul>
+          </div>
+        ) : null}
+      </Modal>
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, ApiError, setToken } from "@/lib/api";
+import { api, ApiError, setToken, TEKA_UNAUTHORIZED_EVENT } from "@/lib/api";
 import type { MePayload, User } from "@/lib/types";
 import { applyAppearance } from "@/design-system/tokens";
 import { setLocale } from "@/i18n";
@@ -33,6 +33,8 @@ interface AuthState {
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   setUser: (u: Partial<User>) => Promise<void>;
+  /** v5 · the server rejected the session: drop everything (router shows sign-in). */
+  onUnauthorized: () => void;
 }
 
 export const useAuth = create<AuthState>((set, get) => ({
@@ -42,6 +44,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   backendDown: false,
   loading: false,
   initialized: false,
+  onUnauthorized: () => set({ user: null, wallet: null, subscription: null, loading: false }),
 
   init: async () => {
     try {
@@ -121,3 +124,13 @@ export const useAuth = create<AuthState>((set, get) => ({
     set({ user: updated });
   },
 }));
+
+/* The API layer reports rejected sessions through an event (it cannot import the
+   store without a cycle); signing out here sends the user back to /auth. */
+if (typeof window !== "undefined") {
+  window.addEventListener(TEKA_UNAUTHORIZED_EVENT, () => {
+    useAuth.setState({ user: null, wallet: null, subscription: null, loading: false });
+    const current = window.location.pathname;
+    if (!current.startsWith("/auth")) window.location.assign("/auth");
+  });
+}

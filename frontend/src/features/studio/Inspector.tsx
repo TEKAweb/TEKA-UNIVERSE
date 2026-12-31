@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, Copy, KeyRound, Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, Copy, KeyRound, Plus, Trash2, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import { blockMeta, type Block, type BlockItem } from "@/lib/manifest";
+import { blockMeta, DEFAULT_THEME, findBlock, type Block, type BlockItem, type ComponentDef } from "@/lib/manifest";
+import { instanceCount, isStructurallyLocked, resolveNodeRef } from "@/lib/tree";
 import { MOTION_PRESETS, presetByKey } from "@/lib/manifestToHtml";
 import { selectedBlock, useEditor } from "@/stores/editor";
 import { toast } from "@/stores/toast";
 import { Button } from "@/components/ui/Button";
-import { Input, Label } from "@/components/ui/Input";
+import { Input, Label, Select } from "@/components/ui/Input";
 import { Badge, Slider } from "@/components/ui/primitives";
 import type { PushLog } from "./shared";
 import { shortId } from "./shared";
 import ThemeSummary from "./ThemeSummary";
-import { useT } from "@/i18n";
+import { useT, useLocale } from "@/i18n";
 import { StyleControls } from "./StyleControls";
 
 /* ─────────────────────────── small building blocks ─────────────────────────── */
@@ -307,6 +308,46 @@ function TelegramChannelSection({ block, onLog }: { block: Block; onLog: PushLog
   );
 }
 
+/** Component instance controls: edit the definition, detach, exposed properties, variant. */
+function InstanceSection({ instance, def, onLog }: { instance: Block; def: ComponentDef; onLog: PushLog }) {
+  const t = useT();
+  const store = useEditor.getState();
+  return (
+    <Section title={t("studio.instance.badge")}>
+      <p className="truncate text-xs font-medium">{def.name}</p>
+      <p className="text-2xs leading-relaxed text-ink-muted">{t("studio.instance.hint", { count: instanceCount(useEditor.getState().manifest ?? emptyManifest(), def.id) })}</p>
+      <div className="flex gap-1.5">
+        <Button variant="outline" size="sm" className="flex-1" onClick={() => { store.setEditingComponent(def.id); onLog(`edit component ${def.name}`); }}>{t("studio.instance.editDef")}</Button>
+        <Button variant="ghost" size="sm" className="flex-1" onClick={() => { if (store.detachInstance(instance.id)) { toast("info", t("studio.instance.detached"), t("studio.instance.detachedBody")); onLog(`detach ${def.name}`, "warn"); } }}>{t("studio.instance.detach")}</Button>
+      </div>
+      {def.variants && def.variants.length ? (
+        <div>
+          <p className="mb-1 text-2xs font-medium text-ink-muted">{t("studio.instance.variant")}</p>
+          <Select value={instance.variant ?? ""} onChange={(e) => store.setInstanceVariant(instance.id, e.target.value || undefined)} aria-label={t("studio.instance.variant")} className="h-8 text-xs">
+            <option value="">{t("studio.none")}</option>
+            {def.variants.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
+          </Select>
+        </div>
+      ) : null}
+      {def.props?.length ? (
+        <div>
+          <p className="mb-1 text-2xs font-medium text-ink-muted">{t("studio.instance.props")}</p>
+          {def.props.map((p) => (
+            <TextField
+              key={p.key}
+              label={p.label}
+              value={String(instance.props?.[p.key] ?? p.defaultValue ?? "")}
+              onCommit={(v) => store.setInstanceProp(instance.id, p.key, v)}
+            />
+          ))}
+        </div>
+      ) : null}
+    </Section>
+  );
+}
+
+const emptyManifest = () => ({ version: 1 as const, theme: DEFAULT_THEME, pages: [], assets: [] });
+
 const TEXT_FIELDS: { field: string; label: string }[] = [
   { field: "eyebrow", label: "Eyebrow" },
   { field: "headline", label: "Headline" },
@@ -317,6 +358,7 @@ const TEXT_FIELDS: { field: string; label: string }[] = [
   { field: "author", label: "Author" },
   { field: "role", label: "Role" },
   { field: "badge", label: "Badge" },
+  { field: "imageUrl", label: "Image URL" },
 ];
 
 const ITEM_FIELDS: { key: keyof BlockItem; label: string }[] = [
@@ -330,6 +372,7 @@ const ITEM_FIELDS: { key: keyof BlockItem; label: string }[] = [
 
 export default function Inspector({ onLog }: { onLog: PushLog }) {
   const t = useT();
+  const locale = useLocale();
   const manifest = useEditor((s) => s.manifest);
   const selectedId = useEditor((s) => s.selectedId);
   const block = selectedBlock(manifest, selectedId);
@@ -372,7 +415,14 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
 
   const meta = blockMeta(block.type);
   const items: BlockItem[] = Array.isArray(block.props.items) ? block.props.items : [];
-  const index = manifest.pages.flatMap((p) => p.blocks).findIndex((b) => b.id === block.id);
+  const loc = findBlock(manifest, block.id);
+  const index = loc?.index ?? -1;
+  const selectedRef = selectedId ? resolveNodeRef(manifest, selectedId) : undefined;
+  const insideInstance = selectedRef?.kind === "instance-node";
+  const editable = selectedId ? !isStructurallyLocked(manifest, selectedId) : false;
+  const instanceDef = block.type === "component" ? manifest.components?.find((c) => c.id === block.ref) : undefined;
+  const path = loc ? [...loc.ancestors, loc.block] : [];
+  const nodeLabel = (b: Block) => b.name || (() => { const m = blockMeta(b.type); return m ? (locale === "fa" ? m.labelFa : m.label) : b.type; })();
 
   const setItems = (next: BlockItem[]) => store.updateProps(block.id, { items: next });
 
@@ -402,28 +452,49 @@ export default function Inspector({ onLog }: { onLog: PushLog }) {
       {/* header */}
       <div className="flex items-start justify-between gap-2 border-b border-line px-3 py-2.5">
         <div className="min-w-0">
-          <p className="truncate text-xs font-semibold">{meta?.label ?? block.type}</p>
-          <p className="truncate font-mono text-2xs text-ink-muted">{shortId(block.id)}</p>
+          <p className="truncate text-xs font-semibold">{block.name || (meta ? (locale === "fa" ? meta.labelFa : meta.label) : block.type)}</p>
+          {/* breadcrumb: ancestors → this node; click to select */}
+          <nav aria-label={t("studio.breadcrumb")} className="flex flex-wrap items-center gap-0.5 text-2xs text-ink-muted">
+            {path.map((n, i) => (
+              <span key={n.id} className="flex items-center gap-0.5">
+                {i > 0 ? <ChevronLeft className="size-2.5 opacity-60" aria-hidden /> : null}
+                {i === path.length - 1
+                  ? <span className="max-w-[9rem] truncate text-ink">{nodeLabel(n)}</span>
+                  : <button type="button" className="max-w-[7rem] truncate hover:text-ink hover:underline" onClick={() => store.select(n.id)} title={nodeLabel(n)}>{nodeLabel(n)}</button>}
+              </span>
+            ))}
+            {insideInstance ? <span className="ms-1 rounded bg-violet/15 px-1.5 py-0.5 text-violet-soft">{t("studio.instance.badge")}</span> : null}
+          </nav>
         </div>
         <div className="flex items-center gap-0.5">
-          <Button variant="ghost" size="icon" className="size-7" disabled={index <= 0} aria-label={t("studio.moveUp")}
-            onClick={() => { store.nudgeBlock(block.id, -1); onLog(`move ${block.type} up`); }}>
+          <Button variant="ghost" size="icon" className="size-7" disabled={!editable || index <= 0} aria-label={t("studio.moveUp")}
+            onClick={() => { store.nudgeBlock(selectedId!, -1); onLog(`move ${block.type} up`); }}>
             <ChevronUp className="size-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="size-7" disabled={index < 0} aria-label={t("studio.moveDown")}
-            onClick={() => { store.nudgeBlock(block.id, 1); onLog(`move ${block.type} down`); }}>
+          <Button variant="ghost" size="icon" className="size-7" disabled={!editable || index < 0 || (loc && index >= loc.siblings.length - 1)} aria-label={t("studio.moveDown")}
+            onClick={() => { store.nudgeBlock(selectedId!, 1); onLog(`move ${block.type} down`); }}>
             <ChevronDown className="size-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="size-7" aria-label={t("studio.duplicateBlock")}
-            onClick={() => { store.duplicateBlock(block.id); toast("success", "Block duplicated"); onLog(`duplicate ${block.type}`, "success"); }}>
+          <Button variant="ghost" size="icon" className="size-7" disabled={!editable} aria-label={t("studio.duplicateBlock")}
+            onClick={() => { store.duplicateBlock(selectedId!); toast("success", t("studio.duplicated")); onLog(`duplicate ${block.type}`, "success"); }}>
             <Copy className="size-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="size-7" aria-label={t("studio.deleteBlock")}
-            onClick={() => { store.removeBlock(block.id); toast("info", "Block removed", "Undo with Ctrl+Z."); onLog(`delete ${block.type}`, "warn"); }}>
+          <Button variant="ghost" size="icon" className="size-7" disabled={!editable} aria-label={t("studio.deleteBlock")}
+            onClick={() => { store.removeBlock(selectedId!); toast("info", t("studio.removed"), t("studio.removedBody")); onLog(`delete ${block.type}`, "warn"); }}>
             <Trash2 className="size-3.5" />
           </Button>
         </div>
       </div>
+
+      {instanceDef ? <InstanceSection instance={block} def={instanceDef} onLog={onLog} /> : null}
+      {insideInstance && selectedRef ? (
+        <Section title={t("studio.instance.badge")}>
+          <p className="text-2xs leading-relaxed text-ink-muted">{t("studio.instance.insideHint", { name: selectedRef.def.name })}</p>
+          <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => { store.setEditingComponent(selectedRef.def.id); onLog(`edit component ${selectedRef.def.name}`); }}>
+            {t("studio.instance.editDef")}
+          </Button>
+        </Section>
+      ) : null}
 
       {/* content */}
       <Section title={t("studio.section.content")}>

@@ -18,7 +18,8 @@ import { detectScript } from "./util.js";
  */
 export function computeCapabilities(manifest) {
   const pages = Array.isArray(manifest?.pages) ? manifest.pages : [];
-  const blocks = pages.flatMap((p) => Array.isArray(p.blocks) ? p.blocks : []);
+  // v5: nested nodes count too (pre-order over the whole tree)
+  const blocks = pages.flatMap((p) => Array.isArray(p.blocks) ? p.blocks : []).flatMap(function flat(b) { return Array.isArray(b.children) && b.children.length ? [b, ...b.children.flatMap(flat)] : [b]; });
 
   const animated = blocks.filter((b) => b?.animation && typeof b.animation === "object");
   const nav = blocks.find((b) => b?.type === "nav");

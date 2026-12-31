@@ -55,11 +55,12 @@ const DENSITIES: { value: Density; label: MessageKey; hint: MessageKey; Icon: ty
 ];
 
 /** Discoverable shortcut reference (keys are shown LTR; labels are localized). */
-const SHORTCUTS: ReadonlyArray<[string, "studio.shortcut.undo" | "studio.shortcut.redo" | "studio.shortcut.save" | "studio.shortcut.duplicate" | "studio.shortcut.copy" | "studio.shortcut.paste" | "studio.shortcut.delete" | "studio.shortcut.selectAll" | "studio.shortcut.deselect" | "studio.shortcut.copilot" | "studio.shortcut.ai"]> = [
+const SHORTCUTS: ReadonlyArray<[string, "studio.shortcut.undo" | "studio.shortcut.redo" | "studio.shortcut.save" | "studio.shortcut.duplicate" | "studio.shortcut.copy" | "studio.shortcut.paste" | "studio.shortcut.delete" | "studio.shortcut.selectAll" | "studio.shortcut.deselect" | "studio.shortcut.copilot" | "studio.shortcut.ai" | "studio.shortcut.reorder" | "studio.shortcut.nest"]> = [
   ["Ctrl+Z", "studio.shortcut.undo"], ["Ctrl+Shift+Z", "studio.shortcut.redo"], ["Ctrl+S", "studio.shortcut.save"],
   ["Ctrl+D", "studio.shortcut.duplicate"], ["Ctrl+C", "studio.shortcut.copy"], ["Ctrl+V", "studio.shortcut.paste"],
   ["Ctrl+A", "studio.shortcut.selectAll"], ["Delete", "studio.shortcut.delete"], ["Esc", "studio.shortcut.deselect"],
   ["Ctrl+I", "studio.shortcut.copilot"], ["Ctrl+K", "studio.shortcut.ai"],
+  ["Alt+↑ ↓", "studio.shortcut.reorder"], ["Alt+← →", "studio.shortcut.nest"],
 ];
 
 /** Applies a density and mirrors it to the account so it follows the user. */

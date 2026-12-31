@@ -4,6 +4,7 @@ import { useAuth } from "@/stores/auth";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/Modal";
+import { SecuritySection } from "./SecuritySection";
 import { ProfileSection } from "./ProfileSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { GithubConnectionSection } from "./GithubConnectionSection";
@@ -34,6 +35,11 @@ export default function SettingsPage() {
       <section aria-labelledby="settings-profile">
         <SectionHeading id="settings-profile" title={t("settings.profile.title")} hint={t("settings.profile.hint")} />
         <ProfileSection />
+      </section>
+
+      <section aria-labelledby="settings-security">
+        <SectionHeading id="settings-security" title={t("settings.security.title")} hint={t("settings.security.hint")} />
+        <SecuritySection />
       </section>
 
       <section aria-labelledby="settings-appearance">

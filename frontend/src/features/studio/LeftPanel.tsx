@@ -1,9 +1,12 @@
 import { useState, type ReactNode } from "react";
 import {
-  ChevronDown, ChevronUp, Copy, FileText, Image as ImageIcon, MoreVertical,
+  ChevronDown, ChevronLeft, ChevronUp, Copy, FileText, Image as ImageIcon, MoreVertical,
   Pencil, Plus, Trash2, Search, EyeOff, Lock, Unlock, Crosshair,} from "lucide-react";
-import { BLOCK_LIBRARY, blockMeta, findPage, type Block, type BlockType } from "@/lib/manifest";
-import { useT, useLocale } from "@/i18n";
+import { BLOCK_LIBRARY, blockMeta, findPage, flattenPage, type Block, type BlockType } from "@/lib/manifest";
+import { canDropInto, childrenOf, isStructurallyLocked } from "@/lib/tree";
+import { ComponentsPanel } from "./ComponentsPanel";
+import { DesignSystemPanel } from "./DesignSystemPanel";
+import { useT, useLocale, t as translate } from "@/i18n";
 import { useEditor } from "@/stores/editor";
 import { toast } from "@/stores/toast";
 import { Button } from "@/components/ui/Button";
@@ -15,7 +18,7 @@ import { Tabs } from "@/components/ui/Tabs";
 import { cn } from "@/lib/utils";
 import { shortId, type PushLog } from "./shared";
 
-type PanelTab = "pages" | "layers" | "components" | "assets";
+type PanelTab = "pages" | "layers" | "blocks" | "components" | "design" | "assets";
 
 const STRUCTURE_TYPES: BlockType[] = ["nav", "footer"];
 
@@ -47,8 +50,121 @@ function RowAction({
 }
 
 /** Layer label: the author's name, else the localized block type label. */
+/** Recursive layer tree: indent, expand/collapse, drop zones (before / into / after). */
+function LayerRows({ list, parentId, depth, layerQuery, selectedIds, renamingId, draftName, dragId, dragOverId, setDraftName, setRenamingId, setDragId, setDragOverId, expanded, setExpanded }: {
+  list: Block[]; parentId: string | null; depth: number; layerQuery: string; selectedIds: string[]; renamingId: string | null; draftName: string;
+  dragId: string | null; dragOverId: string | null; setDraftName: (v: string) => void; setRenamingId: (v: string | null) => void;
+  setDragId: (v: string | null) => void; setDragOverId: (v: string | null | ((prev: string | null) => string | null)) => void; expanded: Set<string>; setExpanded: (up: (prev: Set<string>) => Set<string>) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const matches = (b: Block) => !layerQuery || layerLabel(b, locale).toLowerCase().includes(layerQuery.toLowerCase()) || b.type.includes(layerQuery.toLowerCase());
+  const toggle = (id: string) => setExpanded((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  return (
+    <>
+      {list.map((b, idx) => {
+        if (!matches(b) && !childrenOf(b).some(matches)) return null;
+        const kids = childrenOf(b);
+        const open = expanded.has(b.id) || !!layerQuery;
+        const selected = selectedIds.includes(b.id);
+        const zoneOf = (e: React.DragEvent): "before" | "into" | "after" => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const y = e.clientY - r.top;
+          if ((kids.length > 0 || canDropInto(b)) && y > r.height * 0.25 && y < r.height * 0.75) return "into";
+          return y < r.height / 2 ? "before" : "after";
+        };
+        const store = useEditor.getState();
+        return (
+          <div key={b.id}>
+            <div
+              role="button"
+              tabIndex={0}
+              aria-selected={selected}
+              aria-expanded={kids.length ? open : undefined}
+              draggable={!b.locked}
+              onDragStart={(e) => { e.dataTransfer.setData("text/plain", b.id); e.dataTransfer.effectAllowed = "move"; setDragId(b.id); }}
+              onDragOver={(e) => {
+                if (!dragId || dragId === b.id || isStructurallyLocked(store.manifest!, dragId)) return;
+                e.preventDefault(); e.dataTransfer.dropEffect = "move";
+                setDragOverId(`${b.id}:${zoneOf(e)}`);
+              }}
+              onDragLeave={() => setDragOverId((v) => (v?.startsWith(`${b.id}:`) ? null : v))}
+              onDrop={(e) => {
+                e.preventDefault();
+                const from = e.dataTransfer.getData("text/plain") || dragId;
+                const zone = zoneOf(e);
+                setDragId(null); setDragOverId(null);
+                if (!from || from === b.id) return;
+                if (zone === "into") store.moveNodeTo(from, { parentId: b.id, index: childrenOf(b).length });
+                else store.moveNodeTo(from, { parentId, index: zone === "before" ? idx : idx + 1 });
+              }}
+              onDragEnd={() => { setDragId(null); setDragOverId(null); }}
+              onClick={(e) => { store.select(b.id, { additive: e.shiftKey }); if (kids.length && e.altKey) toggle(b.id); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") store.select(b.id);
+                if (e.key === "ArrowRight" && kids.length) setExpanded((prev) => new Set(prev).add(b.id));
+                if (e.key === "ArrowLeft" && kids.length) setExpanded((prev) => { const n = new Set(prev); n.delete(b.id); return n; });
+              }}
+              onDoubleClick={() => { if (!b.locked) { setRenamingId(b.id); setDraftName(b.name ?? ""); } }}
+              style={{ paddingInlineStart: `${8 + depth * 12}px` }}
+              className={cn(
+                "group flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2 transition-colors",
+                selected ? "bg-surface-2 text-ink outline outline-1 outline-violet" : "text-ink-muted hover:bg-surface-2/60 hover:text-ink",
+                b.hidden && "opacity-60",
+                dragOverId === `${b.id}:before` && "border-t-2 border-t-violet",
+                dragOverId === `${b.id}:after` && "border-b-2 border-b-violet",
+                dragOverId === `${b.id}:into` && "ring-1 ring-violet/60",
+              )}
+            >
+              {kids.length ? (
+                <button type="button" aria-label={open ? t("studio.collapsePanel") : t("studio.expandPanel")} onClick={(e) => { e.stopPropagation(); toggle(b.id); }} className="grid size-4 shrink-0 place-items-center rounded text-ink-muted hover:text-ink">
+                  {open ? <ChevronDown className="size-3" /> : <ChevronLeft className="size-3" />}
+                </button>
+              ) : <span className="w-4 shrink-0" />}
+              <span className="w-4 text-2xs font-mono text-ink-muted/60" dir="ltr">{idx + 1}</span>
+              {renamingId === b.id ? (
+                <input
+                  autoFocus
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  onBlur={() => { store.setBlockMeta(b.id, { name: draftName }); setRenamingId(null); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { store.setBlockMeta(b.id, { name: draftName }); setRenamingId(null); }
+                    if (e.key === "Escape") setRenamingId(null);
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  aria-label={t("studio.renameLayer")}
+                  className="h-6 min-w-0 flex-1 rounded border border-violet/50 bg-bg px-1.5 text-xs text-ink outline-none"
+                />
+              ) : (
+                <span className={cn("min-w-0 flex-1 truncate text-xs", !b.name && "opacity-80")} title={t("studio.doubleClickRename")}>{layerLabel(b, locale)}</span>
+              )}
+              {b.type === "component" ? <Badge tone="violet">{t("studio.tab.components")}</Badge> : null}
+              {kids.length ? <span className="rounded bg-surface-2 px-1 font-mono text-2xs text-ink-muted" dir="ltr">{kids.length}</span> : null}
+              <div className={cn("flex items-center", (b.locked || b.hidden || selected) ? "" : "hidden group-hover:flex")}>
+                <RowAction icon={<EyeOff className="size-3.5" />} label={b.hidden ? t("studio.show") : t("studio.hide")} onClick={() => store.setBlockMeta(b.id, { hidden: !b.hidden })} />
+                <RowAction icon={b.locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />} label={b.locked ? t("studio.unlock") : t("studio.lock")} onClick={() => store.setBlockMeta(b.id, { locked: !b.locked })} />
+                <RowAction icon={<Crosshair className="size-3.5" />} label={t("studio.revealOnCanvas")} onClick={() => store.revealBlock(b.id)} />
+                <RowAction icon={<Copy className="size-3.5" />} label={t("project.duplicate")} disabled={b.locked} onClick={() => store.duplicateBlock(b.id)} />
+                <RowAction icon={<Trash2 className="size-3.5" />} label={t("project.delete")} danger disabled={b.locked} onClick={() => store.removeBlock(b.id)} />
+              </div>
+            </div>
+            {kids.length && open ? (
+              <LayerRows list={kids} parentId={b.id} depth={depth + 1} layerQuery={layerQuery} selectedIds={selectedIds} renamingId={renamingId} draftName={draftName} dragId={dragId} dragOverId={dragOverId} setDraftName={setDraftName} setRenamingId={setRenamingId} setDragId={setDragId} setDragOverId={setDragOverId} expanded={expanded} setExpanded={setExpanded} />
+            ) : null}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 function layerLabel(b: Block, locale: string): string {
   if (b.name) return b.name;
+  if (b.type === "component") {
+    const def = useEditor.getState().manifest?.components?.find((c) => c.id === b.ref);
+    return def?.name ?? translate("studio.tab.components");
+  }
   const meta = blockMeta(b.type);
   return meta ? (locale === "fa" ? meta.labelFa : meta.label) : b.type;
 }
@@ -60,6 +176,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
   const activePageId = useEditor((s) => s.activePageId);
   const selectedId = useEditor((s) => s.selectedId);
   const selectedIds = useEditor((s) => s.selectedIds);
+  const editingComponentId = useEditor((s) => s.editingComponentId);
 
   const [tab, setTab] = useState<PanelTab>("pages");
   const [layerQuery, setLayerQuery] = useState("");
@@ -67,6 +184,8 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
   const [draftName, setDraftName] = useState("");
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  /** Layers panel: expanded parent ids (collapsed ones hide their children). */
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null);
   const [newPageOpen, setNewPageOpen] = useState(false);
   const [newPageName, setNewPageName] = useState("");
@@ -99,11 +218,17 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
     { id: "pages" as const, label: t("studio.tab.pages"), badge: manifest.pages.length },
     ...(noPages ? [] : [
       { id: "layers" as const, label: t("studio.tab.layers"), badge: page?.blocks.length ?? 0 },
-      { id: "components" as const, label: t("studio.tab.blocks") },
+      { id: "blocks" as const, label: t("studio.tab.blocks") },
+      { id: "components" as const, label: t("studio.tab.components"), badge: manifest.components?.length ?? 0 },
+      { id: "design" as const, label: t("studio.tab.design") },
       { id: "assets" as const, label: t("studio.tab.assets"), badge: manifest.assets.length },
     ]),
   ];
   const visibleTab: PanelTab = noPages ? "pages" : tab;
+  /* the layers tree follows the active document: the page, or the edited component */
+  const layerRoots: Block[] = editingComponentId
+    ? childrenOf(manifest.components?.find((c) => c.id === editingComponentId)?.root)
+    : (page?.blocks ?? []);
 
   return (
     <aside className="tk-chrome tk-chrome-inset flex h-full w-full flex-col border-e border-line">
@@ -173,7 +298,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
 
         {visibleTab === "layers" ? (
           <>
-            {page && page.blocks.length > 2 ? (
+            {flattenPage(page ?? { blocks: layerRoots }).length > 2 ? (
               <div className="relative mb-2">
                 <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-muted" aria-hidden />
                 <Input
@@ -185,68 +310,25 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
                 />
               </div>
             ) : null}
-            {page && page.blocks.length > 0 ? (
+            {layerRoots.length > 0 ? (
               <div className="space-y-0.5">
-                {page.blocks.map((b, idx) => {
-                  const label = layerLabel(b, locale);
-                  if (layerQuery && !label.toLowerCase().includes(layerQuery.toLowerCase()) && !b.type.includes(layerQuery.toLowerCase())) return null;
-                  const selected = selectedIds.includes(b.id);
-                  return (
-                    <div
-                      key={b.id}
-                      role="button"
-                      tabIndex={0}
-                      draggable={!b.locked}
-                      onDragStart={(e) => { e.dataTransfer.setData("text/plain", b.id); e.dataTransfer.effectAllowed = "move"; setDragId(b.id); }}
-                      onDragOver={(e) => { if (dragId && dragId !== b.id) { e.preventDefault(); setDragOverId(b.id); } }}
-                      onDragLeave={() => setDragOverId((v) => (v === b.id ? null : v))}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        const from = e.dataTransfer.getData("text/plain") || dragId;
-                        setDragId(null); setDragOverId(null);
-                        if (from && from !== b.id) store.reorderBlock(from, idx);
-                      }}
-                      onDragEnd={() => { setDragId(null); setDragOverId(null); }}
-                      onClick={(e) => store.select(b.id, { additive: e.shiftKey })}
-                      onKeyDown={(e) => { if (e.key === "Enter") store.select(b.id); }}
-                      onDoubleClick={() => { if (!b.locked) { setRenamingId(b.id); setDraftName(b.name ?? ""); } }}
-                      aria-selected={selected}
-                      className={cn(
-                        "group flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2 transition-colors",
-                        selected ? "bg-surface-2 text-ink outline outline-1 outline-violet" : "text-ink-muted hover:bg-surface-2/60 hover:text-ink",
-                        b.hidden && "opacity-60",
-                        dragOverId === b.id && "ring-1 ring-violet/60",
-                      )}
-                    >
-                      <span className="w-4 text-2xs font-mono text-ink-muted/60" dir="ltr">{idx + 1}</span>
-                      {renamingId === b.id ? (
-                        <input
-                          autoFocus
-                          value={draftName}
-                          onChange={(e) => setDraftName(e.target.value)}
-                          onBlur={() => { store.setBlockMeta(b.id, { name: draftName }); setRenamingId(null); }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") { store.setBlockMeta(b.id, { name: draftName }); setRenamingId(null); }
-                            if (e.key === "Escape") setRenamingId(null);
-                          }}
-                          onClick={(e) => e.stopPropagation()}
-                          aria-label={t("studio.renameLayer")}
-                          className="h-6 min-w-0 flex-1 rounded border border-violet/50 bg-bg px-1.5 text-xs text-ink outline-none"
-                        />
-                      ) : (
-                        <span className={cn("min-w-0 flex-1 truncate text-xs", !b.name && "opacity-80")} title={t("studio.doubleClickRename")}>{label}</span>
-                      )}
-                      <span className="hidden font-mono text-2xs text-ink-muted/60 sm:block" dir="ltr">{shortId(b.id)}</span>
-                      <div className={cn("flex items-center", (b.locked || b.hidden || selected) ? "" : "hidden group-hover:flex")}>
-                        <RowAction icon={<EyeOff className="size-3.5" />} label={b.hidden ? t("studio.show") : t("studio.hide")} onClick={() => store.setBlockMeta(b.id, { hidden: !b.hidden })} />
-                        <RowAction icon={b.locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />} label={b.locked ? t("studio.unlock") : t("studio.lock")} onClick={() => store.setBlockMeta(b.id, { locked: !b.locked })} />
-                        <RowAction icon={<Crosshair className="size-3.5" />} label={t("studio.revealOnCanvas")} onClick={() => store.revealBlock(b.id)} />
-                        <RowAction icon={<Copy className="size-3.5" />} label={t("project.duplicate")} disabled={b.locked} onClick={() => store.duplicateBlock(b.id)} />
-                        <RowAction icon={<Trash2 className="size-3.5" />} label={t("project.delete")} danger disabled={b.locked} onClick={() => store.removeBlock(b.id)} />
-                      </div>
-                    </div>
-                  );
-                })}
+                <LayerRows
+                  list={layerRoots}
+                  parentId={null}
+                  depth={0}
+                  layerQuery={layerQuery}
+                  selectedIds={selectedIds}
+                  renamingId={renamingId}
+                  draftName={draftName}
+                  dragId={dragId}
+                  dragOverId={dragOverId}
+                  setDraftName={setDraftName}
+                  setRenamingId={setRenamingId}
+                  setDragId={setDragId}
+                  setDragOverId={setDragOverId}
+                  expanded={expanded}
+                  setExpanded={setExpanded}
+                />
               </div>
             ) : (
               <p className="px-2 py-6 text-center text-xs text-ink-muted">{t("studio.noBlocks")}</p>
@@ -255,7 +337,7 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
           </>
         ) : null}
 
-        {visibleTab === "components" ? (
+        {visibleTab === "blocks" ? (
           <div className="space-y-3">
             {[
               { title: t("studio.groupStructure"), types: BLOCK_LIBRARY.filter((b) => STRUCTURE_TYPES.includes(b.type)) },
@@ -280,6 +362,9 @@ export default function LeftPanel({ onLog }: { onLog: PushLog }) {
             ))}
           </div>
         ) : null}
+
+        {visibleTab === "components" ? <ComponentsPanel onLog={onLog} /> : null}
+        {visibleTab === "design" ? <DesignSystemPanel onLog={onLog} /> : null}
 
         {visibleTab === "assets" ? (
           manifest.assets.length === 0 ? (

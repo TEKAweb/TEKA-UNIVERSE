@@ -124,6 +124,8 @@ export function userShape(row) {
        server-side secret, never serialized to any client. */
     theme_preset: row.theme_preset ?? null,
     ui_prefs: uiPrefs,
+    /* v5 · email verification (null = not verified yet) */
+    email_verified_at: row.email_verified_at ?? null,
   };
 }
 
